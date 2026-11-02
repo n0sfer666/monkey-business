@@ -238,6 +238,7 @@ return baseclass.extend({
     return {
       node: card,
       update: function (nextServers, nextSt) {
+        if (nextSt && st.active_sub !== nextSt.active_sub) filter = null;
         servers = nextServers || [];
         st = nextSt || {};
         drawGroups();

@@ -37,7 +37,7 @@ return baseclass.extend({
     var dot = E('span', { 'aria-hidden': 'true' });
     var title = E('strong', { class: 'mb-dash-title' });
     var line = E('span', { class: 'mb-muted mb-dash-line' });
-    var sub = subselect.render(st, o.readonly);
+    var sub = subselect.render(st, o.readonly, o.onDone);
     var button = toggle.render({ readonly: o.readonly, onDone: o.onDone });
     var alert = geoalert.render(o.onGeo, o.readonly);
     var traf = traffic.render(st);

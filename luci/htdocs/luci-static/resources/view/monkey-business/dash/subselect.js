@@ -51,7 +51,7 @@ function switchTo(select, back) {
   return api
     .subscriptionSelect(select.value)
     .then(function (res) {
-      if (!(res && res.error)) return window.location.reload();
+      if (!(res && res.error)) return;
       select.value = back;
       notice.show(_('Subscription not switched: ') + res.error, 'warning');
     })
@@ -65,7 +65,7 @@ function switchTo(select, back) {
 }
 
 return baseclass.extend({
-  render: function (st, readonly) {
+  render: function (st, readonly, onDone) {
     var active = st.active_sub;
     var shown = null;
     var select = E('select', { id: 'mb-dash-sub', class: 'mb-input mb-dash-sub', disabled: readonly ? '' : null });
@@ -85,6 +85,9 @@ return baseclass.extend({
       switchTo(select, active).finally(function () {
         switching = false;
         select.disabled = !!readonly;
+        select.value = active;
+
+        return onDone ? onDone() : window.location.reload();
       });
     });
 
@@ -96,6 +99,7 @@ return baseclass.extend({
         })
         .join(' ');
       var focused = document.activeElement === select;
+      var changed = active !== cur.active_sub;
 
       active = cur.active_sub;
       box.hidden = list.length === 0;
@@ -103,7 +107,7 @@ return baseclass.extend({
         fill(select, list);
         shown = ids;
       }
-      if (!focused && !switching) select.value = active;
+      if ((!focused || changed) && !switching) select.value = active;
       wide.textContent = reserveText(list);
       narrow.textContent = list.length > 1 ? ' · ' + reserveText(list) : '';
       auto.textContent = autoText(cur);
