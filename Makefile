@@ -1,9 +1,9 @@
 IMAGE := monkey-business-test
 INTEG := monkey-business-integ
 ROOT  := $(shell pwd)
-RUN   := docker run --rm -v $(ROOT):/w -w /w $(IMAGE)
+RUN   := docker run --rm --label monkey-business.check=1 -v $(ROOT):/w -w /w $(IMAGE) timeout 180
 
-.PHONY: help test-image test-build check lint fmt test-unit test-integ test package deploy dev dev-console dev-status dev-ssh dev-down dev-test-split ui-diff clean
+.PHONY: help test-image test-build check lint fmt test-unit test-integ test-rpc test-native prepare-native test package deploy dev dev-console dev-status dev-ssh dev-down dev-test-split ui-diff clean
 
 help:
 	@echo "monkey-business — targets:"
@@ -47,7 +47,16 @@ test-unit: test-image
 
 test-integ:
 	@sh scripts/docker-image.sh $(INTEG) Dockerfile.integ
-	@docker run --rm --privileged -v $(ROOT):/w -w /w $(INTEG) sh test/integ/run.sh
+	@docker run --rm --label monkey-business.check=1 --privileged -v $(ROOT):/w -w /w $(INTEG) timeout 180 sh test/integ/run.sh
+
+test-rpc:
+	@python3 scripts/test-rpc.py
+
+prepare-native:
+	@python3 scripts/prepare-native-assets.py
+
+test-native:
+	@python3 scripts/test-native-stack.py
 
 test: lint check test-unit
 

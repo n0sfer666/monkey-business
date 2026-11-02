@@ -48,8 +48,8 @@ ok "b1.pre_v6"    "$(has x '@mb_ru6 return')" y
 ok "b1.fwd_v4"    "$(has x '@mb_ru4 accept')" y
 ok "b1.fwd_v6"    "$(has x '@mb_ru6 accept')" y
 # порядок: bypass-return ДО tproxy, bypass-accept ДО drop (иначе утечка/неэффективно)
-ok "b1.pre_before_tproxy" "$(before '@mb_ru4 return' 'tproxy')" y
-ok "b1.fwd_before_drop"   "$(before '@mb_ru4 accept' 'drop')" y
+ok "b1.pre_before_tproxy" "$(before '@mb_ru4 return' 'tproxy to')" y
+ok "b1.fwd_before_drop"   "$(before '@mb_ru4 accept' 'iifname "br-lan"  drop')" y
 
 # --- атомарность свопа таблицы ---
 # Отдельный `nft delete table` перед созданием открывал окно без kill-switch и без tproxy: форвард

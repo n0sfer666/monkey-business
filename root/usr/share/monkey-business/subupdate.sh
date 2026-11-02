@@ -8,13 +8,18 @@
 # Состояние в tmpfs: после ребута обновляемся один раз лишний — зато не жжём SD-карту записью
 # раз в сутки в одни и те же LBA (ровно за это выпилили boothealth beat).
 #
-# Env-override (дефолты боевые): MB_SUB_STATE_DIR(/tmp/mb-subupdate) MB_SUB_RETRY(900)
-# MB_SUB_MIN(600) MB_SUB_MAX(7200) MB_SUB_UBUS_TIMEOUT(60) MB_SUB_NOW(epoch) MB_SUB_WD_LOCK(/tmp/mb-watchdog/lock)
+# Env-override (дефолты боевые): MB_SUB_STATE_DIR(/tmp/mb-runtime/subupdate) MB_SUB_RETRY(900)
+# MB_SUB_MIN(600) MB_SUB_MAX(7200) MB_SUB_UBUS_TIMEOUT(60) MB_SUB_NOW(epoch) MB_SUB_WD_LOCK(/tmp/mb-runtime/subupdate-switch.lock)
 # MB_SUB_LOCK_WAIT(30) MB_SUB_SWITCH_TIMEOUT(90) MB_SUB_APPLY_MARGIN(15) MB_SUB_LIB(каталог wdlock.sh).
 set -u
+umask 077
+MB_PRIVATE_LIB="$(dirname "$0")"
+# shellcheck source=root/usr/share/monkey-business/private.sh disable=SC1091
+. "$MB_PRIVATE_LIB/private.sh"
 
 CONFIG=monkey-business
-STATE_DIR="${MB_SUB_STATE_DIR:-/tmp/mb-subupdate}"
+STATE_DIR="${MB_SUB_STATE_DIR:-/tmp/mb-runtime/subupdate}"
+mb_private_dir "$STATE_DIR" || exit 1
 # Пауза после неудачи: панель недоступна (нет сети, VPN лежит) — это норма, но долбиться к ней
 # каждую минуту нельзя.
 RETRY="${MB_SUB_RETRY:-900}"
@@ -24,7 +29,7 @@ MIN="${MB_SUB_MIN:-600}"
 MAX="${MB_SUB_MAX:-7200}"
 UBUS_TIMEOUT="${MB_SUB_UBUS_TIMEOUT:-60}"
 NOW="${MB_SUB_NOW:-$(date +%s)}"
-WD_LOCK="${MB_SUB_WD_LOCK:-/tmp/mb-watchdog/lock}"
+WD_LOCK="${MB_SUB_WD_LOCK:-/tmp/mb-runtime/subupdate-switch.lock}"
 LOCK_WAIT="${MB_SUB_LOCK_WAIT:-30}"
 SWITCH_TIMEOUT="${MB_SUB_SWITCH_TIMEOUT:-90}"
 APPLY_MARGIN="${MB_SUB_APPLY_MARGIN:-15}"

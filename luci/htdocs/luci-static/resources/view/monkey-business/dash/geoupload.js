@@ -7,7 +7,7 @@ function send(which, file) {
   var data = new FormData();
 
   data.append('sessionid', rpc.getSessionID());
-  data.append('filename', '/tmp/mb-upload-' + which + '.dat');
+  data.append('filename', '/tmp/mb-runtime/uploads/' + which + '.dat');
   data.append('filedata', file);
 
   return request.post(L.env.cgi_base + '/cgi-upload', data).then(function (res) {

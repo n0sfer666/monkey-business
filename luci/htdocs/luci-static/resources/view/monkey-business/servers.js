@@ -1,21 +1,16 @@
 'use strict';
 'require view';
 'require view.monkey-business.api as api';
+'require view.monkey-business.model.requestid as requestid';
+'require view.monkey-business.srv.readonly as readonlyView';
 'require view.monkey-business.store as store';
 'require view.monkey-business.kit.tabs as tabs';
 'require view.monkey-business.kit.viewbar as viewbar';
 'require view.monkey-business.kit.notify as notice';
 'require view.monkey-business.kit.gesture as gesture';
-'require view.monkey-business.model.subs as submodel';
+'require view.monkey-business.availability as availability';
 'require view.monkey-business.srv.subpanel as subpanel';
 'require view.monkey-business.srv.serverpanel as serverpanel';
-
-function report(res) {
-  if (res && res.error) return notice.show(_('Apply failed: ') + res.error, 'warning');
-  if (res && res.skipped === 'disabled')
-    return notice.show(_('Saved. The VPN is off — the new order will apply when you turn it on.'), 'info');
-  notice.show(_('Applied — connected to: ') + ((res && res.server) || '?'), 'info');
-}
 
 return view.extend({
   handleSave: null,
@@ -24,7 +19,8 @@ return view.extend({
 
   load: function () {
     return Promise.all([
-      store.load(),
+      L.hasViewPermission() ? store.load() : Promise.resolve(null),
+      api.serversOrderGet(),
       api.serversList().catch(function () {
         return null;
       }),
@@ -32,6 +28,8 @@ return view.extend({
   },
 
   render: function (data) {
+    if (!L.hasViewPermission()) return readonlyView.render(data[2]);
+    this.orderRevision = data[1].revision;
     var self = this;
     var readonly = !L.hasViewPermission();
     var busy = false;
@@ -78,7 +76,7 @@ return view.extend({
 
     this.reset = E('button', { class: 'mb-btn', click: act('doReset') }, [_('Reset')]);
     this.save = E('button', { class: 'mb-btn', click: act('doSave') }, [_('Save')]);
-    this.apply = E('button', { class: 'mb-btn mb-btn-primary', click: act('doApply') }, [_('Save & Apply')]);
+    this.apply = E('button', { class: 'mb-btn mb-btn-primary', click: act('doApply') }, [_('Apply priority')]);
     this.sync = function () {
       var locked = readonly || busy;
       var dirty = store.dirty();
@@ -89,7 +87,7 @@ return view.extend({
       self.apply.disabled = locked;
     };
 
-    this.servers = serverpanel.create({ list: data[1], readonly: readonly, onChange: this.sync });
+    this.servers = serverpanel.create({ list: data[2], readonly: readonly, onChange: this.sync });
     this.subs = subpanel.create({
       onChange: this.sync,
       onRename: function () {
@@ -118,6 +116,17 @@ return view.extend({
       this.servers.node,
     ]);
     this.sync();
+    window.addEventListener('beforeunload', function (event) {
+      if (store.dirty()) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+    this.root.querySelectorAll('a[href]').forEach(function (link) {
+      link.addEventListener('click', function (event) {
+        if (store.dirty() && !window.confirm(_('Discard draft changes and leave?'))) event.preventDefault();
+      });
+    });
 
     return this.root;
   },
@@ -155,46 +164,40 @@ return view.extend({
 
   doSave: function () {
     return store
-      .save(this.servers.saved)
+      .saveFields(this.servers.saved)
       .catch(notice.fail(_('Save failed: ')))
       .then(this.draw.bind(this));
   },
 
   doApply: function () {
     var self = this;
-    var ids = [];
+    var groups = {},
+      list = [];
 
-    return store
-      .save(this.servers.saved)
-      .then(function () {
-        return store.pending();
-      })
-      .then(function (all) {
-        ids = submodel.refetch(
-          store.own(all),
-          store.sections('subscription').map(function (s) {
-            return s['.name'];
-          }),
-        );
+    store.sections('server').forEach(function (server) {
+      var ref = availability.ref(server);
+      var group = JSON.stringify([ref.source, ref.sub || null]);
 
-        return store.commit(all);
+      if (!groups[group]) {
+        groups[group] = [];
+        list.push(groups[group]);
+      }
+      groups[group].push(ref);
+    });
+    if (this.orderBody !== JSON.stringify(list)) this.orderRequest = null;
+    this.orderBody = JSON.stringify(list);
+    if (!this.orderRequest) this.orderRequest = requestid.create();
+
+    return api
+      .serversOrderApply(this.orderRevision, this.orderRequest, list)
+      .then(function (result) {
+        if (result.error) return notice.show(_('Apply failed: ') + result.error, 'warning');
+        self.orderRevision = result.revision;
+        self.orderRequest = null;
+        store.orderSaved();
+        self.sync();
+        notice.show(_('Priority saved. It applies on the next connection.'), 'info');
       })
-      .then(function () {
-        return self.subs.refetch(ids);
-      })
-      .then(function () {
-        return self.renew();
-      })
-      .then(function () {
-        return api.status();
-      })
-      .then(function (st) {
-        if (st && st.running) return api.configApply().then(report);
-        notice.show(_('Saved. Turn on to connect to the top-priority server.'), 'info');
-      })
-      .catch(function (e) {
-        notice.fail(_('Save & Apply failed: '))(e);
-        self.draw();
-      });
+      .catch(notice.fail(_('Apply failed: ')));
   },
 });

@@ -6,6 +6,9 @@
 Reality + VLESS + XHTTP (и hysteria2) с простым интерфейсом на LuCI — лёгкая альтернатива
 passwall / v2rayA.
 
+Версия исходников **0.2.0**: [изменения](CHANGELOG.ru.md),
+[проверка безопасности и ограничения](docs/security-audit.ru.md).
+
 ```
 LuCI (JS) → rpcd (ucode) → UCI → генератор конфига → Xray-core + nftables TPROXY + dnsmasq
 ```
@@ -24,7 +27,7 @@ socks), так что сплит, DNS и kill-switch — ровно те же, �
 Две вещи происходят без вашего участия. **Трафик локального региона минует прокси прямо в ядре**:
 его CIDR-диапазоны лежат в nftables-сетах (`mb_ru4`/`mb_ru6`), исключённых из TPROXY, поэтому он не
 платит за лишний хоп через Xray — а правило `geoip:<регион> → direct` внутри Xray остаётся
-подстраховкой. И **упавший туннель чинит себя сам**: cron-watchdog раз в минуту пробит туннель и
+подстраховкой. И **упавший туннель чинит себя сам**: единый procd observer раз в 15 секунд независимо проверяет HTTPS и UDP и
 идёт по лестнице — *мягкий bounce → жёсткий рестарт → переключение на следующий рабочий сервер →
 полный цикл stop/start → откат на direct*, вместо того чтобы оставить LAN за fail-closed
 kill-switch'ем. Такая же проба выбирает сервер при подключении:
@@ -32,7 +35,8 @@ kill-switch'ем. Такая же проба выбирает сервер пр�
 
 > ⚠️ **В разработке.** Бэкенд (парсер подписки, генератор конфига, rpcd-хендлеры) покрыт
 > host-юнит-тестами; сетевой путь (TPROXY/DNS) — netns-харнессом и валидацией конфига реальным
-> `xray`. Реальная пропускная способность VPN проверяется на железе.
+> `xray`. Аппаратный бюджет 50 узлов, LAN/flow-offload и cold boot ещё требуют
+> приёмки; см. [отчёт безопасности](docs/security-audit.ru.md).
 
 ---
 
@@ -83,24 +87,11 @@ with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22" } { sh scrip
 Пошаговое руководство для NanoPi R2S (зависимости, geo-базы, первое подключение, проверка) —
 в **[docs/install-nanopi.ru.md](docs/install-nanopi.ru.md)**.
 
-### Вариант B — сборка `.ipk`
+### Вариант B — сборка через SDK (не реализована)
 
-Сборка пакета через OpenWrt/ImmortalWrt SDK под целевую платформу (rockchip/armv8):
-
-```sh
-export MB_SDK_DIR=/path/to/immortalwrt-sdk   # SDK под rockchip/armv8
-make package
-```
-
-```nu
-# nushell
-$env.MB_SDK_DIR = "/path/to/immortalwrt-sdk"  # SDK под rockchip/armv8
-make package
-```
-
-Артефакт появится в `bin/packages/aarch64*/` внутри SDK; скопируйте его на роутер и выполните
-`apk add ./<pkg>.ipk` (или `opkg install`). *(Сборка через SDK ещё допиливается — см.
-`scripts/package.sh`; пока используйте Вариант A.)*
+`make package` пока завершает работу с пояснением. В этом выпуске артефакты `.ipk`
+и `.apk` не собираются. Для установки исходников используйте Вариант A;
+интеграция feed с SDK остаётся будущей работой (см. `scripts/package.sh`).
 
 ### Первый запуск
 
@@ -135,7 +126,7 @@ make test-integ  # netns TPROXY-перехват + сгенерированны�
 | `src/lib/` | общие утилиты (разбор URI) |
 | `luci/` | LuCI client-side JS-вьюшки (dashboard / servers / settings) + панель сплита (`routing.js`, рендерится внутри дашборда) + меню + ACL |
 | `root/` | файлы на устройстве: UCI-дефолты, procd-init, рантайм rpcd-плагин |
-| `root/usr/share/monkey-business/` | shell на устройстве: `watchdog.sh` + `probes.sh` + `recovery.sh` + `phases.sh` + `wdlock.sh` (самовосстановление; лок общий с `subupdate.sh`), `ruset.sh` (nft-сеты direct-bypass), `geo.sh`, `fetch.sh` (общая загрузка: socks-фолбэк, отсев залипших зеркал по порогу скорости), `boothealth.sh`, `hysteria.sh` (установщик клиента hysteria2), `subupdate.sh` (автообновление подписки по расписанию), `nicfw.sh` + `nicwatch.sh` (USB-сетевуха RTL8153B, см. [гайд §9](docs/install-nanopi.ru.md#9-usb-сетевуха-rtl8153b-прошивка-и-watchdog)) |
+| `root/usr/share/monkey-business/` | shell на устройстве: `observer-daemon.uc` + `recovery-daemon.uc` + `availability-daemon.uc` (единое здоровье, recovery и async jobs; старый watchdog — команда проверки статуса), `ruset.sh` (nft-сеты direct-bypass), `geo.sh`, `fetch.sh` (общая загрузка: socks-фолбэк, отсев залипших зеркал по порогу скорости), `boothealth.sh`, `hysteria.sh` (установщик клиента hysteria2), `subupdate.sh` (автообновление подписки по расписанию), `nicfw.sh` + `nicwatch.sh` (USB-сетевуха RTL8153B, см. [гайд §9](docs/install-nanopi.ru.md#9-usb-сетевуха-rtl8153b-прошивка-и-watchdog)) |
 | `scripts/firewall/` | nftables TPROXY apply/flush |
 | `scripts/expand-sd.sh` | расширение ext4-раздела SD-карты с macOS ([док](docs/sd-expand-macos.ru.md)) |
 | `test/` | ucode-харнесс + unit/snapshot-тесты + netns-интеграция |
@@ -262,11 +253,10 @@ make dev-down       # остановить VM и сбросить её (скач
   дашборде и включён только при **Bypass local + Russia** (сеты наполняются RU-списком CIDR, так что
   в любом другом режиме или регионе он уводил бы мимо туннеля трафик, который вы просили в туннель).
   Чтобы выключить — выберите другой режим маршрутизации; дашборд показывает, что включает каждый выбор.
-- **Туннель упал, и роутер сам переключил сервер.** Это watchdog. Он пишет только переходы, в
-  syslog — `logread -f -e mb-event` покажет `Reconnecting…` /
-  `VPN recovered by <ступень>…` / `VPN stopped, LAN on direct`. Текущее состояние —
-  в `/tmp/mb-watchdog/state`. Лестница эскалации, тюнинг и отключение — в
-  [руководстве по установке](docs/install-nanopi.ru.md#8-самовосстановление-watchdog-и-failover).
+- **Туннель упал, и роутер сам переключил сервер.** Общий observer подтвердил отказ HTTPS,
+  recovery выбрал подтверждённого кандидата. Dashboard показывает здоровье активного VPN;
+  состояние recovery — в `/tmp/mb-runtime/recovery.json`. Лестница эскалации описана в
+  [руководстве по установке](docs/install-nanopi.ru.md#8-единое-здоровье-vpn-и-recovery).
 - **Direct-сайты (мимо туннеля) тормозят при живом туннеле.** Обычно это `odhcp6c` в busy-loop на
   `wan6`, когда провайдер не выдаёт IPv6 — см.
   [руководство по установке](docs/install-nanopi.ru.md#7-заметки-по-nanopi-r2s-и-решение-проблем).
@@ -290,3 +280,5 @@ make dev-down       # остановить VM и сбросить её (скач
 ## Лицензия
 
 [GPL-3.0](LICENSE).
+
+Корпоративные маршруты и доступность: [руководство](docs/routing-availability.ru.md), [локальная квалификация и открытая приёмка NanoPi](docs/routing-availability-acceptance.md).

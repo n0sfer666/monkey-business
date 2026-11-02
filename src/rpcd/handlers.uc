@@ -26,16 +26,22 @@
 //   geoInstall(which) -> { ok, detail }   checkExit(domain) -> { ip, country, code }|{ error }
 //   hysteriaInstalled() -> bool   applyHysteria(jsonStr|null) -> errString|null
 
+import { applyRouting } from "../lib/routing-transaction.uc";
 import { isTrue } from "../lib/val.uc";
 import { validateRules } from "../lib/rules.uc";
 import { generateJson } from "../generator/xray.uc";
 import { selectWorking, listedServers } from "./select.uc";
 import { directBypass } from "../lib/bypass.uc";
+import { isHysteria } from "../generator/hysteria.uc";
 import { prepareHysteria } from "./hysteria.uc";
 import { serverId, activeSubId, selectError } from "../lib/subs.uc";
 
 const ROUTING_MODES = ["bypass-local", "gfwlist", "global"];
 const LOCAL_REGIONS = ["ru", "cn", "ir", "other"];
+
+function mutate(ctx, fn) {
+	return ctx.withMutation != null ? ctx.withMutation(fn) : fn();
+}
 
 function genConfig(ctx, server) {
 	let g = ctx.getGlobal();
@@ -46,7 +52,11 @@ function genConfig(ctx, server) {
 		ctx.warn("rpcd: custom rules skipped: " + join(", ", bad));
 	return {
 		global: g,
+		local_addresses: ctx.localAddresses ? ctx.localAddresses() : [],
+		corporate_rules: ctx.getCorporateRules ? ctx.getCorporateRules() : [],
 		server: server,
+		hysteria_credentials: isHysteria(server) && ctx.bridgeCredentials ? ctx.bridgeCredentials(server) : null,
+		health: ctx.healthInbound ? ctx.healthInbound() : null,
 		dns: ctx.getDns(),
 		anti_dpi: ctx.getAntiDpi(),
 		test_socks: true,
@@ -67,52 +77,60 @@ function configApply(ctx, args) {
 	if (!isTrue(ctx.getGlobal().enabled))
 		return { ok: true, skipped: "disabled" };
 	let deadline = (args != null) ? int(args.deadline) : 0;
+	if (!deadline && ctx.defaultDeadline != null) deadline = ctx.defaultDeadline();
 	if (deadline > 0 && ctx.now() >= deadline)
 		return { error: "deadline passed before config_apply started" };
-	let sel = selectWorking(ctx, deadline);
+	let fence = ctx.runtimeFence != null ? ctx.runtimeFence() : null;
+	let sel = selectWorking({ ...ctx, setSelected: function() {} }, deadline > 0 && ctx.applyBudget ? deadline - ctx.applyBudget() : deadline);
+	if (sel != null && sel.error != null) return { error: sel.error };
 	if (sel == null)
 		return { error: noServers(ctx, "add a subscription or a manual server first") };
-	let hErr = prepareHysteria(ctx, sel.server);
-	if (hErr != null)
-		return { error: hErr };
-	let jsonStr = generateJson(genConfig(ctx, sel.server));
-	let err = ctx.applyConfig(jsonStr);
-	if (err != null)
-		return { error: err };
-	return { ok: true, server: sel.server.tag, server_id: serverId(sel.server), probed: sel.probed,
-		bytes: length(jsonStr) };
+	return mutate(ctx, function() {
+		if (ctx.refresh != null) ctx.refresh();
+		if (ctx.runtimeFence != null && ctx.runtimeFence() != fence) return { error: 'runtime_conflict' };
+		if (!isTrue(ctx.getGlobal().enabled)) return { error: 'intent_conflict' };
+		if (ctx.currentCandidate != null && !ctx.currentCandidate(sel.server)) return { error: 'candidate_conflict' };
+		let hErr = prepareHysteria(ctx, sel.server);
+		if (hErr != null) return { error: hErr };
+		let applied = genConfig(ctx, sel.server);
+		let jsonStr = generateJson(applied);
+		let err = ctx.applyConfig(jsonStr, false, applied);
+		if (err != null) return { error: err };
+		ctx.setSelected(serverId(sel.server));
+		return { ok: true, server: sel.server.tag, server_id: serverId(sel.server), probed: sel.probed,
+			bytes: length(jsonStr), runtime_fence: ctx.recoveryFence ? ctx.recoveryFence() : null };
+	});
 }
 
 function serviceToggle(ctx, args) {
 	let on = (args != null) && isTrue(args.enabled);
-	if (!on) {
-		ctx.setEnabled(false);
-		ctx.stopService();
+	if (!on) return mutate(ctx, function() {
+		if (ctx.refresh != null) ctx.refresh();
+		if (!ctx.setEnabled(false)) return { error: 'intent_save_failed' };
+		if (ctx.stopService() === false) return { enabled: false, error: 'stop_failed' };
 		return { enabled: false };
-	}
-	let sel = selectWorking(ctx);
+	});
+	let fence = ctx.runtimeFence != null ? ctx.runtimeFence() : null;
+	let sel = selectWorking({ ...ctx, setSelected: function() {} }, ctx.defaultDeadline ? ctx.defaultDeadline() - ctx.applyBudget() : 0);
+	if (sel != null && sel.error != null) return { error: sel.error };
 	if (sel == null)
 		return { error: noServers(ctx, "add a subscription first"), enabled: false };
-	let hErr = prepareHysteria(ctx, sel.server);
-	if (hErr != null)
-		return { error: hErr, enabled: isTrue(ctx.getGlobal().enabled) };
-	let jsonStr = generateJson(genConfig(ctx, sel.server));
-	// Сначала поднять туннель (intentOn=true — явный обход гейта по enabled), только потом commit
-	// тумблера. Обратный порядок (setEnabled -> applyConfig) держал enabled=1 всё время пробы
-	// серверов: cron-watchdog видел intent=1 без xray и поднимал СТАРЫЙ конфиг себе под ноги.
-	// enabled в ответе — фактическое состояние: гасить его на ошибке нельзя, xray мог остаться на
-	// прежнем валидном конфиге, и watchdog перестал бы за ним следить.
-	let err = ctx.applyConfig(jsonStr, true);
-	if (err != null)
-		return { error: err, enabled: isTrue(ctx.getGlobal().enabled) };
-	// Намерение обязано лечь в UCI: туннель уже поднят обходом гейта, и незаписанный enabled (rootfs
-	// в read-only) оставил бы xray с kill-switch'ем, за которым не следит никто — watchdog смотрит в
-	// UCI, дашборд пишет «off», reload отказывается и правила не снимает. Не легло — сворачиваем.
-	if (!ctx.setEnabled(true)) {
-		ctx.stopService();
-		return { error: "could not save the toggle state (read-only config?)", enabled: false };
-	}
-	return { enabled: true, server: sel.server.tag, server_id: serverId(sel.server), probed: sel.probed };
+	return mutate(ctx, function() {
+		if (ctx.refresh != null) ctx.refresh();
+		if (ctx.runtimeFence != null && ctx.runtimeFence() != fence) return { error: 'runtime_conflict' };
+		if (ctx.currentCandidate != null && !ctx.currentCandidate(sel.server)) return { error: 'candidate_conflict' };
+		let hErr = prepareHysteria(ctx, sel.server);
+		if (hErr != null) return { error: hErr, enabled: isTrue(ctx.getGlobal().enabled) };
+		let applied = genConfig(ctx, sel.server);
+		let err = ctx.applyConfig(generateJson(applied), true, applied);
+		if (err != null) return { error: err, enabled: isTrue(ctx.getGlobal().enabled) };
+		if (!ctx.setEnabled(true)) {
+			ctx.stopService();
+			return { error: "could not save the toggle state (read-only config?)", enabled: false };
+		}
+		ctx.setSelected(serverId(sel.server));
+		return { enabled: true, server: sel.server.tag, server_id: serverId(sel.server), probed: sel.probed };
+	});
 }
 
 function geoUpdate(ctx, args) {
@@ -124,6 +142,16 @@ function geoUpdate(ctx, args) {
 // не изменилось» здесь особенно дорого. Пишем и применяем сразу, как setRouting (src/rpcd/routing.uc). Пустое значение =
 // «не трогать»: UI шлёт оба поля, но ubus-контракт допускает частичный вызов.
 function setMode(ctx, args) {
+	if (ctx.routingSnapshot != null) {
+		let snapshot = ctx.routingSnapshot();
+		if (snapshot.error != null) return { error: snapshot.error };
+		let candidate = snapshot.candidate;
+		if (args != null && args.mode != null && args.mode != '') candidate.mode = args.mode;
+		if (args != null && args.region != null && args.region != '') candidate.region = args.region;
+		return applyRouting(ctx, { expected_revision: snapshot.revision,
+			request_id: 'legacy_' + ctx.randomHex() + ctx.randomHex(), candidate: candidate });
+	}
+
 	let g = ctx.getGlobal();
 	let prevMode = g.routing_mode || "bypass-local";
 	let prevRegion = g.local_region || "ru";
@@ -168,8 +196,8 @@ function subscriptionSelect(ctx, args) {
 		return { error: "could not save the subscription choice (read-only config?)" };
 	let res = configApply(ctx);
 	if (res.error != null) {
-		ctx.setActiveSub(prev);
-		ctx.setSelected(prevId);
+		if (ctx.getGlobal().active_sub == want) ctx.setActiveSub(prev);
+		// A failed installation never changed the applied snapshot or selected ID.
 		return res;
 	}
 	ctx.clearAutoswitch();
@@ -195,5 +223,5 @@ function checkExit(ctx, args) {
 	return ctx.checkExit(domain);
 }
 
-export { configApply, serviceToggle, geoUpdate, setMode, subscriptionSelect, geoStatus, geoInstall,
+export { genConfig, configApply, serviceToggle, geoUpdate, setMode, subscriptionSelect, geoStatus, geoInstall,
 	checkExit };

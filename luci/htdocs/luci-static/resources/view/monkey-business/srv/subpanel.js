@@ -2,6 +2,7 @@
 'require baseclass';
 'require dom';
 'require view.monkey-business.api as api';
+'require view.monkey-business.availability as availability';
 'require view.monkey-business.store as store';
 'require view.monkey-business.kit.style as style';
 'require view.monkey-business.kit.confirm as confirm';
@@ -92,8 +93,8 @@ return baseclass.extend({
     }
 
     function ping(sid) {
-      return api
-        .subscriptionPing(sid)
+      return availability
+        .run('subscription', sid)
         .then(function (res) {
           report.ping(res);
           if (!(res && res.error)) o.onPing(res);

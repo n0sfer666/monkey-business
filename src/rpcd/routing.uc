@@ -1,3 +1,4 @@
+import { applyRouting } from "../lib/routing-transaction.uc";
 import { validateRules } from "../lib/rules.uc";
 import { configApply } from "./handlers.uc";
 
@@ -15,6 +16,14 @@ function routingCheck(args) {
 
 function setRouting(ctx, args) {
 	let l = lists(args);
+	if (ctx.routingSnapshot != null) {
+		let snapshot = ctx.routingSnapshot();
+		if (snapshot.error != null) return { error: snapshot.error };
+		let candidate = snapshot.candidate;
+		candidate.direct = l.direct; candidate.proxy = l.proxy;
+		return applyRouting(ctx, { expected_revision: snapshot.revision,
+			request_id: 'legacy_' + ctx.randomHex() + ctx.randomHex(), candidate: candidate });
+	}
 	let items = validateRules(l.direct, l.proxy);
 	if (length(items))
 		return { error: "invalid_rules", items: items };

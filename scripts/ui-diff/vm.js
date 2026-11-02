@@ -4,17 +4,11 @@ const PORT = process.env.MB_VM_SSH_PORT || '2222';
 const HOST = process.env.MB_VM_SSH_HOST || 'root@localhost';
 const PASS = process.env.MB_VM_SSH_PASS || 'root';
 const REMOTE_OK = process.env.MB_UI_DIFF_REMOTE_HOOKS === '1';
-const OPTS = [
-  '-o',
-  'StrictHostKeyChecking=no',
-  '-o',
-  'UserKnownHostsFile=/dev/null',
-  '-o',
-  'LogLevel=ERROR',
-  '-p',
-  PORT,
-  HOST,
-];
+const OPTS = (
+  local(HOST)
+    ? ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null']
+    : ['-o', 'StrictHostKeyChecking=yes']
+).concat(['-o', 'LogLevel=ERROR', '-p', PORT, HOST]);
 
 function local(host) {
   return /@(localhost|127\.0\.0\.1)$/.test(host);

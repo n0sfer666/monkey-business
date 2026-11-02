@@ -120,4 +120,36 @@ test("serverConnect stops when the order does not save", function() {
 	assertEq(st.applies, 0);
 });
 
+test("legacy IDs cannot resolve an ambiguous manual/subscription identity", function() {
+	let st = state();
+	push(st.servers, manual("a/a1", "4.4.4.4"));
+	assertEq(serverConnect(mockCtx(st), { id: "a/a1" }).error, "identity_conflict");
+	assertEq(st.applies, 0);
+});
+
+test("typed references resolve slash collisions while preserving the legacy rejection", function() {
+ let st = state(); st.global.enabled = '0';
+ push(st.servers, manual('a/a1', '4.4.4.4'));
+ let result = serverConnect(mockCtx(st), { id: 'a/a1', server_ref: { source: 'manual', tag: 'a/a1' } });
+ assertEq(result.error, null); assertEq(st.servers[0].address, '4.4.4.4');
+});
+test('atomic connect releases its rollback barrier only after complete restoration', function() {
+ let st = state(), calls = [], failRestore = false, failFinish = false, snapshotError = null, locked = false;
+ let ctx = { ...mockCtx(st), withMutation: function(fn) { locked = true; let result = fn(); locked = false; return result; }, refresh: function() {},
+  runtimeFence: function() { return 'same'; }, routingSnapshot: function() { assert(locked, 'rollback snapshot must be captured under mutation lock'); return { error: snapshotError }; },
+  setPriority: function() { push(calls, 'priority'); return true; },
+  restoreRouting: function() { push(calls, 'restore'); return failRestore ? 'restore_failed' : null; },
+  finishRouting: function() { push(calls, 'finish'); return failFinish ? 'release_failed' : null; } };
+ st.applyErr = 'synthetic_apply_failure';
+ assertEq(serverConnect(ctx, { id: 'a/a2' }).error, 'synthetic_apply_failure');
+ assertEq(calls, ['priority', 'priority', 'restore', 'finish']);
+ calls = []; failRestore = true;
+ assertEq(serverConnect(ctx, { id: 'a/a2' }).error, 'rollback_failed');
+ assertEq(calls, ['priority', 'priority', 'restore']);
+ calls = []; failRestore = false; failFinish = true;
+ assertEq(serverConnect(ctx, { id: 'a/a2' }).error, 'rollback_failed');
+ calls = []; snapshotError = 'policy_snapshot_missing';
+ assertEq(serverConnect(ctx, { id: 'a/a2' }).error, 'policy_snapshot_missing');
+ assertEq(calls, []);
+});
 exit(run());

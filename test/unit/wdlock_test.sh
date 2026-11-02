@@ -2,6 +2,9 @@
 set -u
 
 SELF_DIR=$(dirname "$0")
+MB_PRIVATE_LIB="$SELF_DIR/../../root/usr/share/monkey-business"
+# shellcheck source=root/usr/share/monkey-business/private.sh disable=SC1091
+. "$MB_PRIVATE_LIB/private.sh"
 # shellcheck source=root/usr/share/monkey-business/wdlock.sh disable=SC1091
 . "$SELF_DIR/../../root/usr/share/monkey-business/wdlock.sh"
 T=$(mktemp -d)
@@ -20,7 +23,7 @@ eq "stale.renewed" "$(yn [ "$(( $(date +%s) - $(stat -c %Y "$T/lock.d") ))" -lt 
 rmdir "$T/lock.d"
 
 mkdir "$T/nobin"
-for c in mkdir rmdir sleep stat date; do ln -s "$(command -v "$c")" "$T/nobin/$c"; done
+for c in mkdir rmdir sleep stat date ucode; do ln -s "$(command -v "$c")" "$T/nobin/$c"; done
 
 ( PATH="$T/nobin" wd_lock "$T/m/lock" ) >/dev/null 2>&1
 eq "exit.released" "$(held "$T/m/lock")" "n"

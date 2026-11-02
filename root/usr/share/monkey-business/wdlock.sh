@@ -15,7 +15,7 @@ wd_lock_dir() {
 wd_lock() {
 	WD_LOCK_HELD=$1
 	wd_wait=${2:-0}
-	mkdir -p "${1%/*}" 2>/dev/null || true
+	mb_private_dir "${1%/*}" && mb_private_file "$1" || return 1
 	if command -v flock >/dev/null 2>&1; then
 		exec 9>"$1"
 		set -- flock -n 9

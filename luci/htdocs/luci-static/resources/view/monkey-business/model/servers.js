@@ -2,8 +2,6 @@
 'require baseclass';
 'require view.monkey-business.subs as subs';
 
-var FAST_MS = 100;
-var BAR_MS = 200;
 var ON = ['1', 'true', 'yes', 'on'];
 
 function isOff(s) {
@@ -59,32 +57,39 @@ function filters(servers, subList) {
 }
 
 function pingOf(r) {
-  return { ms: r.latency_ms != null ? r.latency_ms : null, na: !!(r.na || r.ping_na), off: !!r.auto_disabled };
-}
-
-function ping(p) {
-  if (p == null) return { kind: 'none' };
-  if (p.na) return { kind: 'na' };
-  if (p.off) return { kind: 'off', ms: p.ms };
-  if (p.ms == null) return { kind: 'none' };
+  var value = r.availability || r;
 
   return {
-    kind: p.ms <= FAST_MS ? 'fast' : 'slow',
-    ms: p.ms,
-    pct: Math.min(100, Math.round((p.ms / BAR_MS) * 100)),
+    ms: value.latency_ms == null ? null : value.latency_ms,
+    state: value.state || 'unknown',
+    fresh: !!value.fresh,
+    successes: value.successes || 0,
+    attempts: value.attempts || 0,
+    udp: value.udp,
+    age: value.age,
   };
 }
 
+function ping(p) {
+  if (p == null) return { kind: 'unknown', state: 'unknown' };
+
+  return Object.assign({}, p, { kind: p.fresh ? p.state : 'unknown' });
+}
+
 function byId(servers, id) {
-  return (
-    servers.filter(function (s) {
-      return s.id === id;
-    })[0] || null
-  );
+  var found = servers.filter(function (server) {
+    return server.id === id;
+  });
+
+  return found.length === 1 ? found[0] : null;
 }
 
 function rank(p) {
-  return p != null && !p.na && p.ms != null ? p.ms : Infinity;
+  var classes = { available: 0, degraded: 1, probe_failed: 2 };
+
+  return p && p.fresh && classes[p.state] != null
+    ? classes[p.state] * 100000000 + (2 - p.successes) * 1000000 + (p.ms || 0)
+    : Infinity;
 }
 
 return baseclass.extend({

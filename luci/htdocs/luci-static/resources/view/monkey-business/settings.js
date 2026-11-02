@@ -9,6 +9,7 @@
 'require view.monkey-business.kit.viewbar as viewbar';
 'require view.monkey-business.kit.notify as notice';
 'require view.monkey-business.set.sections as sections';
+'require view.monkey-business.set.availability as availabilitySettings';
 
 style.add('set-view', style.MOBILE + '{.mb.mb-set .mb-vbar-acts .mb-btn-primary{padding-left:0;padding-right:0}}');
 
@@ -25,12 +26,19 @@ return view.extend({
   handleReset: null,
 
   load: function () {
-    return store.load();
+    return L.hasViewPermission() ? Promise.all([store.load(), api.availabilitySettingsGet()]) : Promise.resolve(null);
   },
 
-  render: function () {
+  render: function (data) {
+    if (!L.hasViewPermission())
+      return E('div', { class: 'mb mb-view' }, [
+        tabs.render('settings'),
+        E('p', {}, [_('Configuration editors require write access. Status is available on the Dashboard.')]),
+      ]);
+    this.availabilitySettings = data && data[1];
     this.root = E('div', { class: 'mb mb-view mb-set' });
     this.draw();
+    this.root.appendChild(availabilitySettings.render(this.availabilitySettings));
 
     return this.root;
   },

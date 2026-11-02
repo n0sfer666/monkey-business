@@ -1,5 +1,6 @@
 'use strict';
 'require baseclass';
+'require view.monkey-business.availability as availability';
 'require dom';
 'require view.monkey-business.kit.style as style';
 'require view.monkey-business.kit.icons as icons';
@@ -75,7 +76,7 @@ return baseclass.extend({
   render: function (s, at, o) {
     var proto = model.protocol(s);
     var cell = E('div');
-    var row = E('div', { class: rowClass(s, o.active), 'data-id': s.id }, [
+    var row = E('div', { class: rowClass(s, o.active), 'data-id': availability.key(availability.ref(s)) }, [
       E('span', { class: 'mb-dash-prio' }, [String(at + 1)]),
       E('div', { class: 'mb-dash-sname' }, [
         E('div', {}, [

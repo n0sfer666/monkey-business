@@ -252,10 +252,5 @@ run 1000
 eq "anon.arg" "$(cat "$T/ubus.log")" 'subscription_update {"sub":"cfg0a1b2c"}'
 eq "anon.state" "$(cat "$T/state/cfg0a1b2c")" "1000 ok"
 
-# 21. лок тот же, что у watchdog: разъедутся пути — сериализация молча пропадёт
-WD_SRC="$SELF_DIR/../../root/usr/share/monkey-business/watchdog.sh"
-eq "lockpath.watchdog" "$(grep -c -e '^STATE_DIR=/tmp/mb-watchdog$' -e "^LOCK=\"\\\$STATE_DIR/lock\"\$" "$WD_SRC")" "2"
-eq "lockpath.subupdate" "$(grep -c 'MB_SUB_WD_LOCK:-/tmp/mb-watchdog/lock}' "$SCRIPT")" "1"
-
 printf 'subupdate_test: %d ok, %d fail\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

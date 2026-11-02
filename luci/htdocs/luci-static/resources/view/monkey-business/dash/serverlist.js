@@ -1,5 +1,6 @@
 'use strict';
 'require baseclass';
+'require view.monkey-business.availability as availability';
 'require dom';
 'require view.monkey-business.pingtext as pingtext';
 'require view.monkey-business.kit.style as style';
@@ -53,7 +54,7 @@ function sig(list, active) {
   return JSON.stringify(
     [active].concat(
       list.map(function (s) {
-        return [s.id, s.tag, s.disabled, s.latency_ms, s.ping_na, s.auto_disabled, model.protocol(s)];
+        return [availability.key(availability.ref(s)), s.tag, s.disabled, s.availability, model.protocol(s)];
       }),
     ),
   );
@@ -69,11 +70,16 @@ return baseclass.extend({
     var rows = {};
     var busy = {};
     var segBox = E('div', { class: 'mb-dash-segbox' });
-    var pingAllBtn = headButton(_('Ping all'), icons.PULSE, function () {
-      hold('pingAll', function () {
-        return acts.pingAll(apply);
-      });
-    });
+    var pingAllBtn = headButton(
+      _('Ping all'),
+      icons.PULSE,
+      function () {
+        hold('pingAll', function () {
+          return acts.pingAll(apply);
+        });
+      },
+      o.readonly,
+    );
     var sortBtn = headButton(
       _('Sort by ping'),
       icons.SORT,
@@ -100,6 +106,14 @@ return baseclass.extend({
 
     function byId(id) {
       return model.byId(servers, id);
+    }
+    function rowKey(server) {
+      return availability.key(availability.ref(server));
+    }
+    function byRef(ref) {
+      return servers.find(function (server) {
+        return rowKey(server) === availability.key(ref);
+      });
     }
 
     function shown() {
@@ -129,20 +143,22 @@ return baseclass.extend({
 
     function apply(res) {
       pingtext.results(res).forEach(function (r) {
-        var s = byId(r.id);
+        var s = r.server_ref ? byRef(r.server_ref) : byId(r.id);
 
         if (!s) return;
         s.latency_ms = r.latency_ms;
         s.ping_na = r.na;
-        s.auto_disabled = r.auto_disabled;
-        if (rows[r.id]) rows[r.id].ping(s);
+        s.auto_disabled = false;
+        s.availability = r.availability;
+        if (rows[rowKey(s)]) rows[rowKey(s)].ping(s);
       });
     }
 
     var rowActs = {
       onPing: function (s) {
-        hold('ping:' + s.id, function () {
-          return acts.ping(s.id, apply);
+        if (o.readonly) return;
+        hold('ping:' + rowKey(s), function () {
+          return acts.ping(s, apply);
         });
       },
       onConnect: function (s) {
@@ -154,7 +170,7 @@ return baseclass.extend({
     };
 
     function drawRows() {
-      var active = st.running || st.enabled ? st.server_id : null;
+      var active = (st.running || st.enabled) && st.server_ref ? availability.key(st.server_ref) : null;
       var items = shown();
       var key = filter + '|' + sig(items, active);
 
@@ -171,15 +187,15 @@ return baseclass.extend({
                   i,
                   Object.assign(
                     {
-                      active: s.id === active,
-                      pinging: !!busy['ping:' + s.id],
+                      active: rowKey(s) === active,
+                      pinging: !!busy['ping:' + rowKey(s)],
                       locked: !!busy.write || !!o.readonly,
                     },
                     rowActs,
                   ),
                 );
 
-                rows[s.id] = row;
+                rows[rowKey(s)] = row;
                 row.node.setAttribute('role', 'listitem');
 
                 return row.node;

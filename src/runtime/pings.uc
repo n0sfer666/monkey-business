@@ -1,18 +1,9 @@
-import { readfile, writefile, rename, unlink } from 'fs';
+// Retained only for old internal consumers; legacy public ping RPCs are deprecated.
 import { PING_STATE } from './paths.uc';
-import { safeJson } from '../lib/val.uc';
-
-function loadPings() {
-	let raw = readfile(PING_STATE);
-	let j = (raw != null) ? safeJson(raw) : null;
-	return (type(j) == 'object') ? j : {};
-}
-
+import { privateDirectory, privateJson, atomicPrivate } from './private-store.uc';
+function loadPings() { return privateJson(PING_STATE, 262144) || {}; }
 function storePings(pings) {
-	let body = sprintf('%J', pings);
-	let tmp = PING_STATE + '.new';
-	if (writefile(tmp, body) != length(body) || !rename(tmp, PING_STATE))
-		unlink(tmp);
+ let body = sprintf('%J', pings);
+ return length(body) <= 262144 && privateDirectory('/tmp/mb-runtime') && atomicPrivate(PING_STATE, body);
 }
-
 export { loadPings, storePings };

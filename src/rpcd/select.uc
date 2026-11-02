@@ -4,10 +4,9 @@
 import { isHysteria } from "../generator/hysteria.uc";
 import { isTrue } from "../lib/val.uc";
 import { serverSub, serverId, subId, activeSubId, subAlive } from "../lib/subs.uc";
-import { reachable } from "./latency.uc";
 
-const PROBE_COST = 12;
-const HYSTERIA_PROBE_COST = 15;
+const PROBE_COST = 30;
+const HYSTERIA_PROBE_COST = 33;
 
 function probeCost(s) {
 	return isHysteria(s) ? HYSTERIA_PROBE_COST : PROBE_COST;
@@ -52,7 +51,7 @@ function orderedServers(ctx) {
 
 // Активный сервер = ПЕРВЫЙ по приоритету (порядок секций UCI = предпочтение пользователя).
 // TCP-пинг здесь не используется (даёт ложные негативы даже на рабочих Reality-серверах): для
-// selectWorking он лишь пре-фильтр с фолбэком на полный список.
+// selectWorking выполняет полные пробы без TCP-префильтра.
 function selectBest(ctx) {
 	let servers = orderedServers(ctx);
 	if (length(servers) == 0)
@@ -76,29 +75,25 @@ function runnableServers(ctx) {
 	return (length(rest) > 0) ? rest : servers;
 }
 
-// Failover по приоритету: кандидаты сначала проходят TCP-пинг (reachable; не прошёл ни один TCP —
-// берутся все), затем по порядку для каждого ctx.probeServer поднимает эфемерный туннель и гоняет
-// реальную пробу связности; первый прошедший — активный. Имя-агностично (только порядок + результат
-// пробы), работает на любой подписке. Если ни один не прошёл — фолбэк на первого после пре-фильтра
-// (kill-switch должен остаться, а watchdog разберётся дальше). Возврат: { server, probed }.
-// deadline (epoch, 0 = без потолка): проба, которая не успеет закончиться до него, не начинается.
+// Проверка кандидатов в исходном порядке. TCP не исключает узлы и не является
+// доказательством VPN. Первый успешный полный probe выбирается; если никто не
+// подтверждён, работающий runtime сохраняется и вызывающий получает ошибку.
+// deadline ограничивает начало следующих проб, cap — количество кандидатов.
 function selectWorking(ctx, deadline) {
 	let all = runnableServers(ctx);
 	if (length(all) == 0)
 		return null;
-	let servers = reachable(ctx, all);
+	let servers = all, expired = false;
 	let cap = ctx.failoverCap ? ctx.failoverCap() : 0;
 	let n = (cap > 0 && cap < length(servers)) ? cap : length(servers);
 	for (let i = 0; i < n; i++) {
-		if (deadline > 0 && ctx.now() + probeCost(servers[i]) > deadline)
-			break;
+		if (deadline > 0 && ctx.now() + probeCost(servers[i]) > deadline) { expired = true; break; }
 		if (ctx.probeServer(servers[i])) {
 			ctx.setSelected(serverId(servers[i]));
 			return { server: servers[i], probed: true };
 		}
 	}
-	ctx.setSelected(serverId(servers[0]));
-	return { server: servers[0], probed: false };
+	return { error: expired ? "probe_deadline" : "no_working_server" };
 }
 
 export { probeCost, grouped, candidates, listedServers, orderedServers, selectBest, selectWorking };

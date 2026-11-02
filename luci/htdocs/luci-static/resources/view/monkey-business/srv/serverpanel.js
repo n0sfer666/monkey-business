@@ -1,7 +1,9 @@
 'use strict';
 'require baseclass';
+'require poll';
 'require dom';
 'require view.monkey-business.api as api';
+'require view.monkey-business.availability as availability';
 'require view.monkey-business.store as store';
 'require view.monkey-business.subs as subs';
 'require view.monkey-business.kit.drag as drag';
@@ -87,7 +89,7 @@ return baseclass.extend({
             subName: subName(s),
             ping: model.ping(ping.of(s)),
             movable: movable,
-            pingable: !!st.known[subs.serverId(s)],
+            pingable: !!st.known[availability.key(availability.ref(s))],
             readonly: o.readonly,
             onStep: arrange.step,
             onOff: setOff,
@@ -193,6 +195,16 @@ return baseclass.extend({
     }
 
     drag.attach(list, { handle: '.mb-srow-grip', key: 'data-sid', onDrop: arrange.place });
+    function refreshResults() {
+      if (!root.isConnected) {
+        poll.remove(refreshResults);
+
+        return Promise.resolve();
+      }
+
+      return relist();
+    }
+    poll.add(refreshResults, 5);
     ping.update(o.list && o.list.servers);
     draw();
 

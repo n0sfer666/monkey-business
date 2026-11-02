@@ -1,80 +1,90 @@
 'use strict';
 'require baseclass';
-'require uci';
 'require view.monkey-business.api as api';
-'require view.monkey-business.store as store';
-'require view.monkey-business.subs as subs';
-'require view.monkey-business.model.order as order';
-'require view.monkey-business.dash.unsaved as unsaved';
-
-function sidMap(list) {
-  var out = {};
-
-  list.forEach(function (s) {
-    out[subs.serverId(s)] = s['.name'];
-  });
-
-  return out;
-}
-
-function placed(all, group, ranked) {
-  var at = 0;
-
-  return all.map(function (sid) {
-    return group.indexOf(sid) >= 0 ? ranked[at++] : sid;
-  });
-}
-
-function save(sids, enabled) {
-  return uci
-    .callOrder(store.CONF, sids)
-    .then(function () {
-      return store.commit();
-    })
-    .then(function () {
-      return store.reset();
-    })
-    .then(function () {
-      return enabled ? api.configApply() : { skipped: 'disabled' };
-    })
-    .then(function (res) {
-      return res && res.error ? { apply_error: res.error } : res;
-    });
-}
-
-function sort(ids, rankOf, enabled) {
-  return unsaved.check(true).then(function (err) {
-    if (err) return { error: err };
-
-    return store.reset().then(function () {
-      var servers = store.sections('server');
-      var byId = sidMap(servers);
-      var wanted = {};
-
-      ids.forEach(function (id) {
-        if (byId[id]) wanted[byId[id]] = id;
-      });
-      var group = servers
-        .map(function (s) {
-          return s['.name'];
-        })
-        .filter(function (sid) {
-          return wanted[sid];
-        });
-      var ranked = order.sorted(group, function (sid) {
-        return rankOf(wanted[sid]);
-      });
-
-      if (ranked.join(' ') === group.join(' ')) return { unchanged: true };
-      var all = store.sections().map(function (s) {
-        return s['.name'];
-      });
-
-      return save(placed(all, group, ranked), enabled);
-    });
-  });
-}
+'require view.monkey-business.availability as availability';
+'require view.monkey-business.model.servers as model';
+'require view.monkey-business.kit.sheet as sheet';
 
 return baseclass.extend({
-  sort: sort,
+  sort: function () {
+    return Promise.all([api.serversOrderGet(), api.serversList()]).then(function (data) {
+      var snapshot = data[0],
+        rows = {},
+        request = Date.now().toString(36) + Math.random().toString(36).slice(2) + 'order';
+
+      if (snapshot.error || data[1].error) return { error: snapshot.error || data[1].error };
+      (data[1].servers || []).forEach(function (row) {
+        rows[availability.key(row.server_ref)] = row;
+      });
+      var groups = snapshot.groups.map(function (group) {
+        return group
+          .map(function (ref, index) {
+            return { ref: ref, index: index };
+          })
+          .sort(function (a, b) {
+            var ar = model.rank(model.pingOf(rows[availability.key(a.ref)] || {}));
+            var br = model.rank(model.pingOf(rows[availability.key(b.ref)] || {}));
+
+            return ar === br ? a.index - b.index : ar - br;
+          })
+          .map(function (item) {
+            return item.ref;
+          });
+      });
+
+      return new Promise(function (resolve) {
+        var done = false,
+          box;
+        var message = E('p', {}, [_('Priority applies on the next connection.')]);
+        var apply = E(
+          'button',
+          {
+            class: 'mb-btn mb-btn-primary',
+            click: function () {
+              apply.disabled = true;
+              api
+                .serversOrderApply(snapshot.revision, request, groups)
+                .then(function (result) {
+                  if (result.error) {
+                    message.textContent = result.error;
+                    apply.disabled = false;
+
+                    return;
+                  }
+                  done = true;
+                  box.close();
+                  resolve(result);
+                })
+                .catch(function (error) {
+                  message.textContent = error.message;
+                  apply.disabled = false;
+                });
+            },
+          },
+          [_('Apply priority')],
+        );
+
+        box = sheet.open({
+          title: _('Review priority'),
+          body: [
+            message,
+            E(
+              'ol',
+              {},
+              [].concat.apply([], groups).map(function (ref) {
+                return E('li', {}, [ref.tag]);
+              }),
+            ),
+          ],
+          actions: [apply],
+          locked: function () {
+            return apply.disabled;
+          },
+          onClose: function () {
+            if (!done) resolve({ unchanged: true });
+          },
+        });
+      });
+    });
+  },
 });

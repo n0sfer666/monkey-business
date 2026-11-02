@@ -71,6 +71,19 @@ return baseclass.extend({
   changes: function () {
     return this.pending().then(this.own);
   },
+  orderSaved: function () {
+    delete uci.state.reorder[CONF];
+  },
+  saveFields: function (named) {
+    var want = uci.state.reorder[CONF];
+    var self = this;
+
+    delete uci.state.reorder[CONF];
+
+    return self.save(named).finally(function () {
+      if (want) uci.state.reorder[CONF] = want;
+    });
+  },
   save: function (named) {
     var made = Object.assign({}, uci.state.creates[CONF]);
     var known = Object.assign({}, uci.state.values[CONF]);

@@ -6,6 +6,9 @@ A minimalist VPN client for **OpenWrt / ImmortalWrt** routers (target hardware: 
 Reality + VLESS + XHTTP (and hysteria2) with a simple LuCI interface — a lightweight alternative to
 passwall / v2rayA.
 
+Source release **0.2.0**: [changes](CHANGELOG.md),
+[security verification and known limits](docs/security-audit.md).
+
 ```
 LuCI (JS) → rpcd (ucode) → UCI → config generator → Xray-core + nftables TPROXY + dnsmasq
 ```
@@ -22,14 +25,15 @@ exactly the ones VLESS uses. The client binary is installed with a button on the
 Two things happen without you asking. **Local-region traffic skips the proxy in the kernel**: its
 CIDRs live in nftables sets (`mb_ru4`/`mb_ru6`) that are excluded from TPROXY, so it never pays the
 Xray hop — the `geoip:<region> → direct` rule inside Xray stays as a safety net. And **a dead tunnel
-heals itself**: a cron watchdog probes the tunnel every minute and climbs a ladder — *soft bounce →
+heals itself**: one procd observer checks HTTPS and UDP independently every 15 seconds and climbs a ladder — *soft bounce →
 hard restart → fail over to the next working server → full stop/start → fall back to direct* —
 rather than leaving the LAN behind a fail-closed kill-switch. The same kind of probe picks the server when you connect: candidates are tried in list
 order and the first one that actually carries traffic wins.
 
 > ⚠️ **Work in progress.** The backend (subscription parser, config generator, rpcd handlers) is
 > covered by host unit tests; the network path (TPROXY/DNS) by a netns harness and real-`xray`
-> config validation. Real VPN throughput is validated on hardware.
+> config validation. Physical 50-node resource limits, LAN/flow-offload and cold-boot
+> acceptance remain open; see the [security report](docs/security-audit.md).
 
 ---
 
@@ -80,24 +84,11 @@ Then open LuCI → **Services → monkey-business VPN**.
 A step-by-step walkthrough for the NanoPi R2S (deps, geo databases, first connection, verification)
 is in **[docs/install-nanopi.md](docs/install-nanopi.md)**.
 
-### Option B — build an `.ipk`
+### Option B — SDK packaging (not implemented)
 
-Packaging via the OpenWrt/ImmortalWrt SDK for the target (rockchip/armv8):
-
-```sh
-export MB_SDK_DIR=/path/to/immortalwrt-sdk   # SDK for rockchip/armv8
-make package
-```
-
-```nu
-# nushell
-$env.MB_SDK_DIR = "/path/to/immortalwrt-sdk"  # SDK for rockchip/armv8
-make package
-```
-
-The artifact lands in the SDK's `bin/packages/aarch64*/`; copy it to the router and
-`apk add ./<pkg>.ipk` (or `opkg install`). *(SDK packaging is still being wired up — see
-`scripts/package.sh`; until then use Option A.)*
+`make package` is a placeholder and exits with an explanation. This release does
+not produce an `.ipk` or `.apk` artifact. Use Option A to install the source layout;
+SDK feed integration remains future work (see `scripts/package.sh`).
 
 ### First run
 
@@ -132,7 +123,7 @@ Layout:
 | `src/lib/` | shared utils (URI parsing) |
 | `luci/` | LuCI client-side JS views (dashboard / servers / settings) + the split panel (`routing.js`, rendered inside the dashboard) + menu + ACL |
 | `root/` | on-device files: UCI default, procd init, runtime rpcd plugin |
-| `root/usr/share/monkey-business/` | on-device shell: `watchdog.sh` + `probes.sh` + `recovery.sh` + `phases.sh` + `wdlock.sh` (self-healing; the lock is shared with `subupdate.sh`), `ruset.sh` (nft direct-bypass sets), `geo.sh`, `fetch.sh` (shared downloader: socks fallback, stalled mirrors dropped by a speed floor), `boothealth.sh`, `hysteria.sh` + `hysum.sh` (hysteria2 client installer, checksum confirmed by a majority of mirrors), `subupdate.sh` (scheduled subscription refresh), `nicfw.sh` + `nicwatch.sh` (RTL8153B USB NIC, see [install guide §9](docs/install-nanopi.md#9-the-rtl8153b-usb-nic-firmware--watchdog)) |
+| `root/usr/share/monkey-business/` | on-device shell: `observer-daemon.uc` + `recovery-daemon.uc` + `availability-daemon.uc` (shared health, recovery and async jobs; old watchdog is a compatibility status command), `ruset.sh` (nft direct-bypass sets), `geo.sh`, `fetch.sh` (shared downloader: socks fallback, stalled mirrors dropped by a speed floor), `boothealth.sh`, `hysteria.sh` + `hysum.sh` (hysteria2 client installer, checksum confirmed by a majority of mirrors), `subupdate.sh` (scheduled subscription refresh), `nicfw.sh` + `nicwatch.sh` (RTL8153B USB NIC, see [install guide §9](docs/install-nanopi.md#9-the-rtl8153b-usb-nic-firmware--watchdog)) |
 | `scripts/firewall/` | nftables TPROXY apply/flush |
 | `scripts/expand-sd.sh` | grow the SD card's ext4 partition from macOS ([docs](docs/sd-expand-macos.md)) |
 | `test/` | ucode harness + unit/snapshot tests + netns integration |
@@ -260,11 +251,10 @@ can target a NanoPi R2S over SSH (see Install → Option A).
   picked on the Dashboard and is on only for **Bypass local + Russia** (the sets are filled from a
   RU CIDR list, so any other mode or region would send traffic around the tunnel you asked for).
   Pick another routing mode to turn it off; the Dashboard spells out what each choice enables.
-- **The tunnel died and the router switched servers on its own.** That's the watchdog. It logs only
-  transitions to syslog — `logread -f -e mb-event` to see
-  `Reconnecting…` / `VPN recovered by <step>…` / `VPN stopped, LAN on direct`. Live state is in
-  `/tmp/mb-watchdog/state`. See [the install guide](docs/install-nanopi.md#8-self-healing-watchdog--failover)
-  for the escalation ladder and how to tune or disable it.
+- **The tunnel died and the router switched servers on its own.** The shared observer confirmed
+  HTTPS failure and recovery selected a confirmed candidate. Dashboard shows active VPN health;
+  recovery state is in `/tmp/mb-runtime/recovery.json`. See
+  [the install guide](docs/install-nanopi.md#8-shared-vpn-health-and-recovery) for the escalation ladder.
 - **Direct (non-tunnelled) sites are slow while the tunnel itself is fine.** Usually `odhcp6c`
   busy-looping on `wan6` when the ISP hands out no IPv6 — see
   [the install guide](docs/install-nanopi.md#7-nanopi-r2s-notes--troubleshooting).
@@ -287,3 +277,5 @@ Found a bug, hit a routing edge case, or want a feature? Please use GitHub:
 ## License
 
 [GPL-3.0](LICENSE).
+
+Corporate routing and availability: [user guide](docs/routing-availability.md), [local qualification and open NanoPi acceptance](docs/routing-availability-acceptance.md).

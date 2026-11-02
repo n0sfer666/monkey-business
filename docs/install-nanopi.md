@@ -117,14 +117,14 @@ What this does:
   - firewall scripts → `/usr/share/monkey-business/firewall/`, geo script → `/usr/share/monkey-business/geo.sh`,
   - NIC firmware → `nicfw.sh` + `firmware/rtl8153b-2.fw`, its watchdog → `nicwatch.sh`,
     shared downloader → `fetch.sh`,
-  - watchdog → `/usr/share/monkey-business/watchdog.sh` + `probes.sh` + `recovery.sh` + `phases.sh` + `wdlock.sh`, bypass-set builder →
+  - watchdog → `/etc/init.d/monkey-business-observer` + observer/recovery/job helpers, bypass-set builder →
     `ruset.sh`.
-- **Checks runtime deps** (`xray-core`, `kmod-nft-tproxy`, `curl`, the ucode/rpcd modules) and
+- **Checks runtime deps** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`, `coreutils-timeout`, `flock`, `conntrack`, `curl`, the ucode/rpcd modules) and
   installs missing ones one at a time. If a required package fails, **the deploy fails**: silently
   handing over a router without xray is worse than not deploying (override: `MB_ALLOW_MISSING=1`).
 - **Installs NIC firmware v1** (`nicfw.sh apply`) when the `r8152` driver is present — see Section 9.
-- **Registers two cron entries** and enables `cron` — idempotent, so re-deploys don't duplicate
-  them: `* * * * * …/watchdog.sh` (self-healing, Section 8) and `* * * * * …/nicwatch.sh` (USB NIC
+- **Registers NIC/subscription cron and enables the procd observer** and enables `cron` — idempotent, so re-deploys don't duplicate
+  them: `monkey-business-observer` (procd, Section 8) and `* * * * * …/nicwatch.sh` (USB NIC
   stall safety net, Section 9). It also enables the `mb-boothealth` init script and **deletes** the
   obsolete `*/5 … boothealth.sh beat` line if an older deploy left it behind — that heartbeat forced
   288 flushes a day into the same LBAs and wore SD cards out in about two weeks.
@@ -362,58 +362,32 @@ Verify the exit path:
 
 ---
 
-## 8. Self-healing (watchdog & failover)
+## 8. Shared VPN health and recovery
 
-`make deploy` installs a cron watchdog that runs every minute. It is what keeps a fail-closed
-kill-switch from turning a dead tunnel into a dead LAN.
+The procd `monkey-business-observer` service owns the sole HTTPS/UDP observer,
+asynchronous availability jobs and recovery. Installation enables it and removes
+the old cron watchdog entry. `watchdog.sh` remains a compatibility status command;
+editing its old environment variables no longer configures recovery.
 
-Each tick it checks liveness cheaply (a TLS handshake through the tunnel's SOCKS port) and, every
-few ticks, verifies that the exit IP still differs from your home IP — that catches traffic leaking
-*around* the tunnel, which a plain "is xray running" check misses. After **3 consecutive failures**
-it escalates:
+Rounds start every 15 seconds, finish within 12 seconds and use independent two-round
+HTTPS/UDP confirmation. Unknown interrupts streaks, stale evidence is not a new
+diagnosis, and UDP-only failure does not trigger general VPN recovery. Confirmed
+HTTPS failure uses soft restart, hard restart, confirmed failover and full stop/start;
+down retries back off from 60 to 600 seconds. Corporate fallback is independent of
+this recovery ladder and respects its own return cooldown.
 
-0. **Is the internet up at all?** If a probe *without* the proxy also fails, the problem is your
-   uplink, not the tunnel — reconnecting or switching servers would be pointless. The VPN is stopped
-   immediately (LAN falls back to direct) and retried every 10 minutes until the link returns.
-1. **Soft bounce** — otherwise, bounce Xray (`kill`; procd respawns it). Fixes a dead session under
-   a live process.
-2. **Hard restart** — SIGTERM, wait for the process to *actually* die, force it with SIGKILL if
-   needed, then bring it up via `init.d start`. This is what handles a wedged Xray that ignores
-   SIGTERM, and it rebuilds the nft table and policy routing along the way.
-3. **Failover** — ask the backend to re-apply the config, which re-probes the servers in list order
-   and selects the first working one.
-4. **Full cycle** — `stop` → re-select a server → `start`: exactly what Turn Off / Turn On in LuCI
-   does. It is the only step that drops the kill-switch (for a few seconds); on steps 1–3 it is
-   *held*, so nothing leaks while the tunnel is down.
-5. **Fall back to direct** — if nothing helped, stop the service. This flushes the firewall and
-   removes the kill-switch, so the LAN keeps working *without* the VPN. The watchdog then retries
-   every 10 minutes and restores the tunnel when it comes back.
+Routing Apply retains the actual outbound even if a subscription changed underneath
+it. Boot reconciliation uses that private snapshot and committed routing. The runtime
+requires cgroup v2/`cgroup.kill`, nft socket-cgroup and TPROXY modules, ucode socket/fs/uci,
+curl with CA certificates, GNU timeout, flock and conntrack. A missing dependency
+causes an explicit startup failure; an unsupported platform is not qualified by a
+successful file copy.
 
-Transitions (only transitions) go to syslog under the `monkey-business` tag — a RAM ring buffer, so
-an incident storm costs the SD card nothing:
-
-```sh
-# logread -f -e mb-event
-# cat /tmp/mb-watchdog/state          # phase, fail counters, exit/home IP
-```
-
-There are no UCI options and no LuCI switch. Tuning is env-only (`MB_WD_*`, defaults at the top of
-`watchdog.sh`), and since cron passes no environment, you tune it by editing the crontab line
-itself — e.g. to fail over sooner:
-
-```sh
-# sed -i 's#^\* \* \* \* \* /usr/share/monkey-business/watchdog.sh#* * * * * MB_WD_FAIL_LIMIT=2 /usr/share/monkey-business/watchdog.sh#' /etc/crontabs/root
-# /etc/init.d/cron restart
-```
-
-To disable it, delete the **`watchdog.sh`** line from `/etc/crontabs/root`.
-
----
-
-For everything else (architecture, development, the dev VM), see the main
-[README](../README.md).
-
----
+See the [user guide](routing-availability.md), [local/security evidence and hardware
+gate](routing-availability-acceptance.md). NanoPi installation and measurements require
+separate authorization. Runtime status is in `/tmp/mb-runtime/health.json`,
+`recovery.json` and `corporate.json`; do not copy private job definitions or applied
+configurations into reports. Use the public RPC status instead.
 
 ## 9. The RTL8153B USB NIC: firmware & watchdog
 
@@ -519,7 +493,7 @@ id, `<B>` the other one (`uci show monkey-business | grep =subscription`). Turn 
    # sh /usr/share/monkey-business/subupdate.sh      # or wait for the next cron minute
    # logread -e mb-subupdate | tail -n 3
    # uci get monkey-business.global.active_sub       # <B>
-   # cat /tmp/mb-autoswitch                           # <A> expired
+   # cat /tmp/mb-runtime/autoswitch.json                           # JSON: from/reason
    ```
 
    Expect the log line `подписка <A> expired: активной стала <B>`, the Dashboard banner
@@ -542,11 +516,11 @@ id, `<B>` the other one (`uci show monkey-business | grep =subscription`). Turn 
    ```
 
    *Fetch* A on Servers, pick A on the Dashboard. Expect the banner to disappear
-   (`/tmp/mb-autoswitch` is gone).
-7. **Lock shared with the watchdog.** Hold the watchdog lock, then expire A as in step 3:
+   (`/tmp/mb-runtime/autoswitch.json` is gone).
+7. **Subscription-switch serialization.** Hold the subscription worker's lock, then expire A as in step 3:
 
    ```sh
-   # flock /tmp/mb-watchdog/lock sleep 60 &          # without flock: mkdir /tmp/mb-watchdog/lock.d
+   # flock /tmp/mb-runtime/subupdate-switch.lock sleep 60 &          # without flock: mkdir /tmp/mb-runtime/subupdate-switch.lock.d
    # uci set monkey-business.<A>.auto_update=0
    # uci set monkey-business.<A>.expire=1
    # uci commit monkey-business
@@ -555,12 +529,12 @@ id, `<B>` the other one (`uci show monkey-business | grep =subscription`). Turn 
    ```
 
    Expect, after about 30 s, `автопереключение подписки отложено: watchdog занят` and `active_sub`
-   still `<A>`. Release the lock (wait for `sleep`, or `rmdir /tmp/mb-watchdog/lock.d`) and run
+   still `<A>`. Release the lock (wait for `sleep`, or `rmdir /tmp/mb-runtime/subupdate-switch.lock.d`) and run
    `subupdate.sh` again — now it switches to B. Restore A as in step 6.
-8. **Ping and Off.** Press the *Ping* buttons: a desktop cell shows a bar with `N ms`; an unreachable
-   server gets a crossed-out Wi-Fi icon (tooltip: auto-off) and a dimmed row, hysteria2 a circle-dash
-   icon (tooltip: n/a, UDP); on a phone the rows say `N ms`, `auto-off` or `n/a · UDP`. Tick *Off* on a
-   server in Servers, *Save & Apply*: its Dashboard row is dimmed and marked *off*, and it is never
-   the connected server. On Servers, a subscription's *Ping* and *Ping all* fill the table's
-   *Ping* column without a reload. *Sort by ping*, then *Save & Apply*: the rows go fastest-first
-   (`down`/`n/a` last), the Dashboard priorities follow, and the tunnel connects to the fastest server of the active subscription.
+   The log wording above is historical; the active observer does not use this lock.
+8. **Availability and Off.** Availability buttons start asynchronous HTTPS/UDP checks,
+   including Hysteria and disabled nodes. A failure never changes manual Off. Results show
+   independent UDP state, age and base latency. Sort prepares a draft within group positions;
+   **Apply priority** saves it for the next connection and leaves the running VPN intact.
+   Node field edits use their regular configuration flow. See the
+   [user guide](routing-availability.md) for freshness and cancellation rules.

@@ -1,6 +1,7 @@
 'use strict';
 'require baseclass';
 'require view.monkey-business.api as api';
+'require view.monkey-business.availability as availability';
 'require view.monkey-business.kit.notify as notice';
 'require view.monkey-business.model.servers as model';
 'require view.monkey-business.dash.sortping as sortping';
@@ -20,7 +21,11 @@ function connected(s, res) {
       _('%s is now first. The VPN is off — it connects there when you turn it on.').format(s.tag),
       'info',
     );
-  if (res.server_id && res.server_id !== s.id)
+  if (
+    res.server_ref
+      ? availability.key(res.server_ref) !== availability.key(availability.ref(s))
+      : res.server_id && res.server_id !== s.id
+  )
     return notice.show(
       _('%s did not answer — connected to %s instead.').format(s.tag, res.server || res.server_id),
       'warning',
@@ -39,15 +44,15 @@ function sorted(res) {
 
 return baseclass.extend({
   pingAll: function (apply) {
-    return api
-      .serversPing()
+    return availability
+      .run('all')
       .then(pinged(apply))
       .catch(notice.fail(_('Latency test failed: ')));
   },
 
   ping: function (id, apply) {
-    return api
-      .serverPing(id)
+    return availability
+      .one(id)
       .then(pinged(apply))
       .catch(notice.fail(_('Latency test failed: ')));
   },
@@ -56,7 +61,7 @@ return baseclass.extend({
     return unsaved
       .check(false)
       .then(function (err) {
-        return err ? { error: err } : api.serverConnect(s.id);
+        return err ? { error: err } : api.serverConnect(s.id, availability.ref(s));
       })
       .then(function (res) {
         if (res && res.error) return notice.show(_('Not connected: ') + res.error, 'warning');

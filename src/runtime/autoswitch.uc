@@ -1,21 +1,13 @@
-import { readfile, writefile, rename, unlink } from 'fs';
+import { unlink } from 'fs';
 import { AUTOSWITCH_FILE } from './paths.uc';
-
+import { privateDirectory, privateJson, atomicPrivate } from './private-store.uc';
 function loadAutoswitch() {
-	let raw = readfile(AUTOSWITCH_FILE);
-	let m = (raw != null) ? match(trim(raw), /^([A-Za-z0-9_-]+) ([a-z]+)$/) : null;
-	return (m != null) ? { from: m[1], reason: m[2] } : null;
+ let value = privateJson(AUTOSWITCH_FILE, 4096);
+ return value != null && type(value.from) == 'string' && type(value.reason) == 'string' ? value : null;
 }
-
 function storeAutoswitch(from, reason) {
-	let body = from + ' ' + reason + '\n';
-	let tmp = AUTOSWITCH_FILE + '.new';
-	if (writefile(tmp, body) != length(body) || !rename(tmp, AUTOSWITCH_FILE))
-		unlink(tmp);
+ if (type(from) != 'string' || length(from) > 64 || type(reason) != 'string' || length(reason) > 32) return false;
+ return privateDirectory('/tmp/mb-runtime') && atomicPrivate(AUTOSWITCH_FILE, sprintf('%J', { from: from, reason: reason }));
 }
-
-function clearAutoswitch() {
-	unlink(AUTOSWITCH_FILE);
-}
-
+function clearAutoswitch() { unlink(AUTOSWITCH_FILE); }
 export { loadAutoswitch, storeAutoswitch, clearAutoswitch };

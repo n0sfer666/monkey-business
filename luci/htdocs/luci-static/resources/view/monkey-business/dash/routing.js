@@ -1,13 +1,14 @@
 'use strict';
 'require baseclass';
-'require dom';
-'require uci';
+'require view.monkey-business.model.requestid as requestid';
 'require view.monkey-business.api as api';
-'require view.monkey-business.store as store';
 'require view.monkey-business.kit.guard as guard';
 'require view.monkey-business.kit.style as style';
-'require view.monkey-business.kit.notify as notice';
 'require view.monkey-business.model.routing as model';
+'require view.monkey-business.model.routingdraft as routingdraft';
+'require view.monkey-business.dash.corporate as corporate';
+'require view.monkey-business.dash.rules as rules';
+'require view.monkey-business.kit.confirm as confirm';
 
 style.add(
   'dash-routing',
@@ -41,95 +42,157 @@ style.add(
 function select(id, options, readonly) {
   return E(
     'select',
-    { id: id, class: 'mb-input mb-dash-rsel', disabled: readonly ? '' : null },
+    { id: id, class: 'mb-input mb-dash-rsel', disabled: readonly },
     options.map(function (o) {
       return E('option', { value: o.value }, [o.label]);
     }),
   );
 }
 
-function field(id, label, el) {
-  return E('div', { class: 'mb-dash-rfield' }, [E('label', { for: id }, [label]), el]);
-}
-
-function applied(res) {
-  if (res && res.error) return notice.show(_('Apply failed: ') + res.error, 'warning');
-  if (res && res.skipped === 'disabled')
-    return notice.show(_('Saved. The VPN is off — the split applies when you turn it on.'), 'info');
-  notice.show(_('Routing mode applied.'), 'info');
-}
-
 return baseclass.extend({
   render: function (o) {
+    var snapshot = o.snapshot;
+    var draft = routingdraft.create(snapshot);
     var mode = select('mb-dash-mode', model.MODES, o.readonly);
     var region = select('mb-dash-region', model.REGIONS, o.readonly);
-    var last = {};
-    var chips = E('div', { class: 'mb-dash-chips', 'aria-live': 'polite' });
-    var counts = E('span', { class: 'mb-muted' });
-    var save = E(
-      'button',
-      { type: 'button', class: 'mb-btn mb-btn-primary mb-dash-rsave', disabled: o.readonly ? '' : null },
-      [_('Save & Apply')],
-    );
-    var edit = E(
-      'button',
-      {
-        type: 'button',
-        class: 'mb-btn mb-dash-redit',
-        'aria-haspopup': 'dialog',
-        disabled: o.readonly ? '' : null,
-        click: o.onEdit,
-      },
-      [_('Edit')],
-    );
+    var message = E('p', { role: 'status', 'aria-live': 'polite', class: 'mb-muted' });
+    var save = E('button', { type: 'button', class: 'mb-btn mb-btn-primary', disabled: o.readonly }, [
+      _('Save & Apply'),
+    ]);
+    var discard = E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly }, [_('Discard changes')]);
+    var corporateView;
+    var root;
 
-    function paintChips() {
-      dom.content(
-        chips,
-        model.chips(mode.value, region.value).map(function (text) {
-          return E('span', {}, [text]);
-        }),
-      );
+    function paint() {
+      var candidate = draft.candidate();
+
+      mode.value = candidate.mode;
+      region.value = candidate.region;
+      corporateView.update(snapshot, draft.dirty());
+      save.disabled = o.readonly || !draft.dirty();
+      discard.disabled = o.readonly || !draft.dirty();
     }
 
-    function put(sel, value) {
-      if (last[sel.id] == null || sel.value === last[sel.id]) sel.value = value;
-      last[sel.id] = value;
+    function change(candidate) {
+      draft.replace(candidate);
+      message.textContent = _('Not applied');
+      paint();
     }
 
-    function update() {
-      put(mode, uci.get(store.CONF, 'global', 'routing_mode') || 'bypass-local');
-      put(region, uci.get(store.CONF, 'global', 'local_region') || 'ru');
-      counts.textContent = _('Direct %d · Via VPN %d').format(
-        model.count(uci.get(store.CONF, 'global', 'custom_direct')),
-        model.count(uci.get(store.CONF, 'global', 'custom_proxy')),
-      );
-      paintChips();
+    function update(next) {
+      if (!next || next.error || !next.candidate) return;
+      snapshot = next;
+      draft.observe(next);
+      paint();
     }
 
-    mode.addEventListener('change', paintChips);
-    region.addEventListener('change', paintChips);
+    function changed() {
+      var candidate = draft.candidate();
+
+      candidate.mode = mode.value;
+      candidate.region = region.value;
+      change(candidate);
+    }
+
+    function openRules() {
+      var candidate = draft.candidate();
+
+      rules.open({
+        direct: candidate.direct,
+        proxy: candidate.proxy,
+        onDraft: function (lists) {
+          candidate.direct = lists.direct;
+          candidate.proxy = lists.proxy;
+          change(candidate);
+        },
+      });
+    }
+
     save.addEventListener('click', function () {
       guard.run(save, function () {
+        var payload = draft.payload(requestid.create());
+
+        message.textContent = _('Applying…');
+
         return api
-          .setMode(mode.value, region.value)
-          .then(applied)
-          .catch(notice.fail(_('Apply failed: ')))
-          .then(o.onChanged);
+          .routingApply(payload.expected_revision, payload.request_id, payload.candidate)
+          .then(function (result) {
+            if (result.error) {
+              message.textContent = _('Not applied: ') + result.error;
+
+              return;
+            }
+
+            return api.routingGet().then(function (next) {
+              draft.accept(next);
+              snapshot = next;
+              message.textContent = result.status === 'saved_disabled' ? _('Saved: VPN is off') : _('Applied');
+              paint();
+            });
+          })
+          .catch(function () {
+            // Keep the same request ID on retry after a lost response.
+            message.textContent = _('Response lost. Retry or reload applied status.');
+          });
       });
     });
+    discard.addEventListener('click', function () {
+      draft.accept(snapshot);
+      message.textContent = '';
+      paint();
+    });
+    mode.addEventListener('change', changed);
+    region.addEventListener('change', changed);
+    corporateView = corporate.render({ readonly: o.readonly, candidate: draft.candidate, change: change });
+    root = E('section', { class: 'mb-panel mb-dash-routing', 'aria-label': _('Routing') }, [
+      E('h2', {}, [_('Routing')]),
+      E('label', { for: mode.id }, [_('Mode')]),
+      mode,
+      E('label', { for: region.id }, [_('Region')]),
+      region,
+      E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly, click: openRules }, [_('Custom rules')]),
+      corporateView.node,
+      message,
+      save,
+      discard,
+    ]);
+    function beforeUnload(event) {
+      if (!root.isConnected || !draft.dirty()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    function navigate(event) {
+      var link = event.target.closest('a[href]');
 
-    update();
+      if (!root.isConnected) {
+        document.removeEventListener('click', navigate, true);
+        window.removeEventListener('beforeunload', beforeUnload);
 
-    return {
-      node: E('section', { class: 'mb-panel mb-dash-routing', 'aria-label': _('Routing') }, [
-        E('div', { class: 'mb-dash-rhead' }, [E('h2', {}, [_('Routing')]), save]),
-        field('mb-dash-mode', _('Mode'), mode),
-        field('mb-dash-region', _('Region'), region),
-        chips,
-        E('div', { class: 'mb-dash-rules' }, [E('div', {}, [E('span', {}, [_('Custom rules')]), counts]), edit]),
-      ]),
-      update: update,
-    };
+        return;
+      }
+      if (!link || !draft.dirty() || (link.hash && link.pathname === location.pathname)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      confirm
+        .ask({
+          danger: false,
+          title: _('Unapplied routing changes'),
+          body: _('Stay or discard changes?'),
+          actions: [
+            { kind: 'cancel', label: _('Stay'), value: false },
+            { kind: 'primary', label: _('Discard changes'), value: true },
+          ],
+        })
+        .then(function (yes) {
+          if (!yes) return;
+          draft.accept(snapshot);
+          window.location.href = link.href;
+        });
+    }
+    window.addEventListener('beforeunload', beforeUnload);
+    document.addEventListener('click', navigate, true);
+    paint();
+
+    return { node: root, update: update };
   },
 });

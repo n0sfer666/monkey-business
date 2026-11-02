@@ -58,21 +58,11 @@ test('orphans of a removed subscription are hidden, manual servers stay', () => 
   assert.strictEqual(servers.visible(list, []).length, 3);
 });
 
-test('ping states follow the backend view', () => {
-  assert.strictEqual(servers.ping(null).kind, 'none');
-  assert.strictEqual(servers.ping({ na: true }).kind, 'na');
-  assert.deepStrictEqual(servers.ping({ ms: null, off: true }), { kind: 'off', ms: null });
-  assert.strictEqual(servers.ping({ ms: 1500, off: true }).kind, 'off');
-  assert.strictEqual(servers.ping({ ms: 100 }).kind, 'fast');
-  assert.strictEqual(servers.ping({ ms: 101 }).kind, 'slow');
-  assert.strictEqual(servers.ping({ ms: 900 }).pct, 100);
-  assert.strictEqual(servers.ping({ ms: 14 }).pct, 7);
-  assert.deepStrictEqual(servers.pingOf({ latency_ms: 40, ping_na: false, auto_disabled: false }), {
-    ms: 40,
-    na: false,
-    off: false,
-  });
-  assert.deepStrictEqual(servers.pingOf({ latency_ms: null, na: true }), { ms: null, na: true, off: false });
+test('availability is semantic, fresh and independent of latency cutoffs', () => {
+  assert.strictEqual(servers.ping(null).kind, 'unknown');
+  assert.strictEqual(servers.ping({ state: 'available', fresh: true, ms: 1500 }).kind, 'available');
+  assert.strictEqual(servers.ping({ state: 'available', fresh: false }).kind, 'unknown');
+  assert.strictEqual(servers.pingOf({ latency_ms: 40, auto_disabled: true }).state, 'unknown');
 });
 
 test('off accepts every uci truthy spelling', () => {
@@ -89,7 +79,7 @@ test('sort by ping is stable and puts unmeasured last', () => {
     ['c', 'b', 'e', 'a', 'd'],
   );
   assert.strictEqual(servers.rank({ na: true, ms: null }), Infinity);
-  assert.strictEqual(servers.rank({ ms: 1500, off: true }), 1500);
+  assert.strictEqual(servers.rank({ ms: 1500, state: 'available', successes: 2, fresh: true }), 1500);
 });
 
 test('chain of moves reproduces the wanted order', () => {

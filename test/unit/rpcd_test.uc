@@ -320,7 +320,7 @@ test("serversList masks uuid and exposes priority sorted", function() {
 	hsub.subscriptionUpdate(ctx, {});
 	let r = hstatus.serversList(ctx);
 	assertEq(length(r.servers), 2);
-	assertEq(r.servers[0].uuid_masked, "1111..5555");
+	assertEq(r.servers[0].uuid_masked, "****");
 	assertEq(r.servers[0].priority, 0);
 	assert(!exists(r.servers[0], "uuid"), "raw uuid not leaked");
 });
@@ -510,7 +510,7 @@ test("configApply fails over past unreachable server to next working", function(
 	assert(index(st.applied, st.servers[1].address) >= 0, "applied uses second server");
 });
 
-test("configApply falls back to top when all probes fail (kill-switch preserved)", function() {
+test("configApply preserves the predecessor when no candidate is confirmed", function() {
 	let st = freshState();
 	st.global.enabled = "1";
 	st.fetchResult = { body: SUB, userinfo: "" };
@@ -520,9 +520,8 @@ test("configApply falls back to top when all probes fail (kill-switch preserved)
 	for (let s in st.servers)
 		st.probeFail[s.tag] = true;
 	let r = h.configApply(ctx);
-	assertEq(r.probed, false);
-	assertEq(r.server, st.servers[0].tag);
-	assert(index(st.applied, st.servers[0].address) >= 0, "applied uses top server as fallback");
+	assertEq(r.error, "no_working_server");
+	assertEq(st.applied, null);
 });
 
 // Сохранение настроек при выключенном VPN не должно ни поднимать туннель, ни трогать активный
@@ -725,8 +724,7 @@ test("selectWorking honours an explicit cap", function() {
 	st.probeFail = {};
 	st.probeFail[st.servers[0].tag] = true;
 	let r = hsel.selectWorking(ctx);
-	assertEq(r.probed, false);
-	assertEq(r.server.tag, st.servers[0].tag);
+	assertEq(r.error, "no_working_server");
 });
 
 test("serviceToggle on connects (selects+applies+enables)", function() {
@@ -791,17 +789,8 @@ test("serviceToggle off stops and disables", function() {
 	assertEq(st.stopped, true);
 });
 
-test("serversPing picks best latency", function() {
-	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
-	let ctx = mockCtx(st);
-	hsub.subscriptionUpdate(ctx, {});
-	st.pings = { "Server A": 120, "Server B": 45 };
-	let r = hping.serversPing(ctx);
-	assertEq(r.best, "Server B");
-	assertEq(r.best_id, "subscription/Server B");
-	assertEq(r.results[0].id, "subscription/Server A");
-	assertEq(length(r.results), 2);
+test("legacy ping explicitly requests API migration", function() {
+	assertEq(hping.serversPing({}).error, "deprecated");
 });
 
 test("geoUpdate returns status", function() {

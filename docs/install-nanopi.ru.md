@@ -114,15 +114,15 @@ with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22" } { sh scrip
   - LuCI-вьюшки → `/www/luci-static/resources/view/monkey-business/`, меню + ACL,
   - `/etc/config/monkey-business` (UCI), `/etc/init.d/monkey-business` (procd),
   - firewall-скрипты → `/usr/share/monkey-business/firewall/`, geo-скрипт → `/usr/share/monkey-business/geo.sh`,
-  - watchdog → `/usr/share/monkey-business/watchdog.sh` + `probes.sh` + `recovery.sh` + `phases.sh` + `wdlock.sh`, сборщик bypass-сетов →
+  - watchdog → `/etc/init.d/monkey-business-observer` + observer/recovery/job helpers, сборщик bypass-сетов →
     `ruset.sh`, общая загрузка → `fetch.sh`,
   - прошивка USB-сетевухи → `nicfw.sh` + `firmware/rtl8153b-2.fw`, её watchdog → `nicwatch.sh`.
-- **Проверяет рантайм-зависимости** (`xray-core`, `kmod-nft-tproxy`, `curl`, ucode/rpcd-модули) и
+- **Проверяет рантайм-зависимости** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`, `coreutils-timeout`, `flock`, `conntrack`, `curl`, ucode/rpcd-модули) и
   ставит недостающие по одному. Если критичный пакет не встал — **деплой падает**: отдать роутер
   без xray молча хуже, чем не задеплоить (обойти осознанно: `MB_ALLOW_MISSING=1`).
 - **Ставит прошивку NIC v1** (`nicfw.sh apply`), если найден драйвер `r8152` — см. Раздел 9.
-- **Регистрирует две cron-строки** и включает `cron` — идемпотентно, повторные деплои их не
-  дублируют: `* * * * * …/watchdog.sh` (самовосстановление, Раздел 8) и
+- **Регистрирует cron для NIC и обновления подписок; включает procd observer** и включает `cron` — идемпотентно, повторные деплои их не
+  дублируют: `monkey-business-observer` (procd, Раздел 8) и
   `* * * * * …/nicwatch.sh` (страховка от залипания USB-сетевухи, Раздел 9). Заодно включается
   init-скрипт `mb-boothealth` и **удаляется** устаревшая строка `*/5 … boothealth.sh beat`, если
   её оставил старый деплой: этот heartbeat давал 288 принудительных сбросов в сутки в одни и те же
@@ -362,58 +362,32 @@ Xray, но и файрвол; панель показывает (✓/✗), чт�
 
 ---
 
-## 8. Самовосстановление (watchdog и failover)
+## 8. Единое здоровье VPN и recovery
 
-`make deploy` ставит cron-watchdog, который запускается раз в минуту. Именно он не даёт
-fail-closed kill-switch'у превратить упавший туннель в упавшую LAN.
+Сервис procd `monkey-business-observer` содержит единственный HTTPS/UDP observer,
+асинхронные задания доступности и recovery. Установка включает сервис и удаляет
+старую cron-строку watchdog. `watchdog.sh` оставлен как команда проверки статуса;
+его прежние environment-настройки больше не управляют recovery.
 
-На каждом тике он дёшево проверяет живость (TLS-handshake через SOCKS-порт туннеля), а раз в
-несколько тиков — сверяет, что выходной IP всё ещё отличается от домашнего: это ловит трафик,
-утекающий *мимо* туннеля, чего простая проверка «xray запущен» не заметит. После **3 провалов
-подряд** он эскалирует:
+Раунды начинаются раз в 15 секунд, укладываются в 12 секунд и независимо подтверждают
+HTTPS/UDP двумя результатами подряд. Unknown прерывает streak, устаревшие данные
+не дают нового диагноза. Отказ только UDP не запускает общее восстановление VPN.
+Подтверждённый отказ HTTPS проходит мягкий рестарт, жёсткий рестарт, подтверждённый
+failover и полный stop/start; повторные попытки в down имеют backoff 60–600 секунд.
+Corporate fallback работает отдельно и учитывает собственный cooldown возвращения.
 
-0. **А интернет вообще есть?** Если проба *без* прокси тоже не проходит, проблема в аплинке, а не в
-   туннеле — переподключаться и менять серверы бессмысленно. VPN сразу останавливается (LAN уходит
-   на direct), и раз в 10 минут делается попытка, пока связь не вернётся.
-1. **Мягкий bounce** — передёрнуть Xray (`kill`; procd поднимает заново). Чинит умершую сессию при
-   живом процессе.
-2. **Жёсткий рестарт** — SIGTERM, дождаться *реальной* смерти процесса, при необходимости добить
-   SIGKILL и поднять через `init.d start`. Берёт зависший Xray, который на SIGTERM не реагирует, и
-   заодно пересобирает nft-таблицу с policy-routing.
-3. **Failover** — попросить бэкенд применить конфиг заново: тот перепробует серверы по порядку
-   списка и выберет первый рабочий.
-4. **Полный цикл** — `stop` → перевыбор сервера → `start`, то есть ровно то, что делает ручной
-   Turn Off / Turn On в LuCI. Единственная ступень, на которой kill-switch снимается (на секунды):
-   на ступенях 1–3 он *удерживается*, поэтому пока туннель лежит, ничего не утекает.
-5. **Откат на direct** — если не помогло ничего, сервис останавливается. Это сбрасывает
-   firewall и снимает kill-switch, поэтому LAN продолжает работать *без* VPN. Дальше watchdog
-   пробует раз в 10 минут и поднимает туннель, когда тот оживёт.
+Routing Apply сохраняет фактически применённый outbound даже после изменения
+подписки. При загрузке reconciliation использует его приватный снимок и сохранённые
+routing-настройки. Нужны cgroup v2/`cgroup.kill`, nft socket-cgroup и TPROXY,
+ucode socket/fs/uci, curl с CA-сертификатами, GNU timeout, flock и conntrack.
+Отсутствующая зависимость вызывает явный отказ; успешное копирование файлов
+само по себе не квалифицирует платформу.
 
-Переходы (только переходы) уходят в syslog под тегом `monkey-business` — это кольцевой буфер в RAM,
-поэтому шторм инцидентов не стоит карте ничего:
-
-```sh
-# logread -f -e mb-event
-# cat /tmp/mb-watchdog/state          # фаза, счётчики провалов, exit/домашний IP
-```
-
-UCI-опций и переключателя в LuCI нет. Тюнинг только через env (`MB_WD_*`, дефолты — в начале
-`watchdog.sh`), а поскольку cron окружение не передаёт, настраивают правкой самой cron-строки —
-например, чтобы переключаться на другой сервер быстрее:
-
-```sh
-# sed -i 's#^\* \* \* \* \* /usr/share/monkey-business/watchdog.sh#* * * * * MB_WD_FAIL_LIMIT=2 /usr/share/monkey-business/watchdog.sh#' /etc/crontabs/root
-# /etc/init.d/cron restart
-```
-
-Чтобы выключить — удалите из `/etc/crontabs/root` строку с **`watchdog.sh`**.
-
----
-
-Всё остальное (архитектура, разработка, dev-VM) — в основном
-[README](../README.ru.md).
-
----
+См. [руководство](routing-availability.ru.md), [локальные проверки, аудит и аппаратные
+ворота](routing-availability-acceptance.md). Установка и замеры NanoPi требуют
+отдельного разрешения. Статусы лежат в `/tmp/mb-runtime/health.json`, `recovery.json`
+и `corporate.json`; приватные definitions/applied-конфиги не включайте в отчёты.
+Пользуйтесь публичными status RPC.
 
 ## 9. USB-сетевуха RTL8153B: прошивка и watchdog
 
@@ -518,7 +492,7 @@ transmit queue 0 timed out`, пакеты теряются, соединения
    # sh /usr/share/monkey-business/subupdate.sh      # или дождаться следующей минуты cron
    # logread -e mb-subupdate | tail -n 3
    # uci get monkey-business.global.active_sub       # <B>
-   # cat /tmp/mb-autoswitch                           # <A> expired
+   # cat /tmp/mb-runtime/autoswitch.json                           # JSON: from/reason
    ```
 
    Ожидание: строка лога `подписка <A> expired: активной стала <B>`, плашка на Dashboard
@@ -539,12 +513,12 @@ transmit queue 0 timed out`, пакеты теряются, соединения
    # uci commit monkey-business
    ```
 
-   *Fetch* у A на Servers, выбрать A на Dashboard. Ожидание: плашка пропала (`/tmp/mb-autoswitch`
+   *Fetch* у A на Servers, выбрать A на Dashboard. Ожидание: плашка пропала (`/tmp/mb-runtime/autoswitch.json`
    удалён).
-7. **Общий лок с watchdog.** Займите лок watchdog и сделайте A истёкшей, как в шаге 3:
+7. **Сериализация смены подписки.** Займите лок subscription worker и сделайте A истёкшей, как в шаге 3:
 
    ```sh
-   # flock /tmp/mb-watchdog/lock sleep 60 &          # без flock: mkdir /tmp/mb-watchdog/lock.d
+   # flock /tmp/mb-runtime/subupdate-switch.lock sleep 60 &          # без flock: mkdir /tmp/mb-runtime/subupdate-switch.lock.d
    # uci set monkey-business.<A>.auto_update=0
    # uci set monkey-business.<A>.expire=1
    # uci commit monkey-business
@@ -553,13 +527,12 @@ transmit queue 0 timed out`, пакеты теряются, соединения
    ```
 
    Ожидание: примерно через 30 с — `автопереключение подписки отложено: watchdog занят`, `active_sub`
-   по-прежнему `<A>`. Отпустите лок (дождитесь конца `sleep` или `rmdir /tmp/mb-watchdog/lock.d`) и
+   по-прежнему `<A>`. Отпустите лок (дождитесь конца `sleep` или `rmdir /tmp/mb-runtime/subupdate-switch.lock.d`) и
    запустите `subupdate.sh` снова — теперь переключается на B. Верните A, как в шаге 6.
-8. **Пинг и Off.** Нажмите кнопки *Ping*: на десктопе в ячейке полоса и `N ms`; недоступный сервер —
-   иконка перечёркнутого Wi-Fi (подсказка: auto-off) и приглушённая строка, hysteria2 — круг с чертой
-   (подсказка: n/a, UDP); на телефоне в строках `N ms`, `auto-off` или `n/a · UDP`. Отметьте *Off* у
-   сервера на Servers, *Save & Apply*: его строка на Dashboard приглушена и помечена *off*, и он
-   никогда не становится подключённым сервером. На Servers *Ping* подписки и *Ping all*
-   заполняют колонку *Ping* таблицы без перезагрузки. *Sort by ping*, затем *Save & Apply*: строки
-   идут от быстрых к медленным (`down`/`n/a` в конце), приоритеты на Dashboard следуют за ними, туннель
-   подключается к самому быстрому серверу активной подписки.
+   Формулировка лога историческая; активный observer этот лок не использует.
+8. **Доступность и Off.** Кнопки доступности запускают асинхронные HTTPS/UDP-проверки,
+   включая Hysteria и выключенные узлы. Отказ проверки не меняет ручной Off. Результат
+   показывает независимое состояние UDP, возраст и базовую задержку. Sort готовит черновик
+   внутри исходных позиций групп; **Apply priority** сохраняет его для следующего подключения,
+   работающий VPN сохраняется. Поля узлов применяются обычным потоком конфигурации.
+   Правила свежести и отмены описаны в [руководстве](routing-availability.ru.md).

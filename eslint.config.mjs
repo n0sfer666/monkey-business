@@ -33,7 +33,7 @@ export default [
     },
   },
   { files: ['**/*.mjs'], languageOptions: { sourceType: 'module' } },
-  { files: ['scripts/ui-diff/**/*.js'], languageOptions: { globals: globals.browser } },
+  { files: ['scripts/ui-diff/**/*.js', 'test/ui/**/*.js'], languageOptions: { globals: globals.browser } },
   {
     files: [`${LUCI}/**/*.js`],
     languageOptions: {

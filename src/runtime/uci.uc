@@ -23,7 +23,7 @@ function loadServers(cursor) {
 	return dropOrphans(servers, loadSubscriptions(cursor));
 }
 
-function storeServers(cursor, servers) {
+function replaceServers(cursor, servers) {
 	cursor.foreach(CONFIG, 'server', function(s) { cursor.delete(CONFIG, s['.name']); });
 	for (let s in servers) {
 		let name = cursor.add(CONFIG, 'server');
@@ -32,7 +32,10 @@ function storeServers(cursor, servers) {
 			if (flat[k] != null)
 				cursor.set(CONFIG, name, k, "" + flat[k]);
 	}
-	return cursor.commit(CONFIG) === true;
+	return true;
+}
+function storeServers(cursor, servers) {
+	return replaceServers(cursor, servers) && cursor.commit(CONFIG) === true;
 }
 
 function selectedId() {
@@ -59,4 +62,4 @@ function storeSelected(sh, id) {
 	}
 }
 
-export { loadSection, loadSubscriptions, loadServers, storeServers, selectedId, selectedServer, storeSelected };
+export { loadSection, loadSubscriptions, loadServers, storeServers, replaceServers, selectedId, selectedServer, storeSelected };

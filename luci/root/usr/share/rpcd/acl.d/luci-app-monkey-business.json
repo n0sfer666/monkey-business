@@ -11,13 +11,13 @@
 					"server_ping",
 					"geo_status",
 					"hysteria_status",
-					"check_exit",
-					"routing_check"
+					"routing_check",
+					"routing_get",
+					"routing_validate",
+					"availability_status",
+					"servers_order_get"
 				]
-			},
-			"uci": [
-				"monkey-business"
-			]
+			}
 		},
 		"write": {
 			"ubus": {
@@ -34,15 +34,29 @@
 					"geo_install",
 					"hysteria_install",
 					"set_routing",
-					"set_mode"
+					"set_mode",
+					"routing_apply",
+					"availability_start",
+					"availability_cancel",
+					"availability_settings_get",
+					"availability_settings_apply",
+					"servers_order_apply",
+					"check_exit"
 				]
 			},
-			"uci": [
-				"monkey-business"
-			],
+			"uci": {
+				"monkey-business": [
+					"read",
+					"write"
+				]
+			},
 			"file": {
-				"/tmp/mb-upload-geoip.dat": [ "write" ],
-				"/tmp/mb-upload-geosite.dat": [ "write" ]
+				"/tmp/mb-runtime/uploads/geoip.dat": [
+					"write"
+				],
+				"/tmp/mb-runtime/uploads/geosite.dat": [
+					"write"
+				]
 			}
 		}
 	}

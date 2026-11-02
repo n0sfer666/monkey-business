@@ -106,12 +106,50 @@ if [ "$BYPASS" = 1 ]; then
 	fi
 fi
 
+# Corporate sets are always present so the observer can change only their elements
+# in one nft transaction. Boot/reload defaults to direct until health is confirmed.
+CORP_SETS="
+ set corp_exact_direct { type ipv4_addr . inet_service; }
+ set corp_exact_proxy { type ipv4_addr . inet_service; }
+ set corp_wild_direct { type ipv4_addr; }
+ set corp_wild_proxy { type ipv4_addr; }"
+# The file is generated in a root-only directory by the runtime coordinator.
+# Missing state means empty rules, never proxy-on-boot by inference from UCI.
+CORP_FILE="${MB_CORPORATE_SETS:-/tmp/mb-runtime/corporate-sets.nft}"
+if [ -e "$CORP_FILE" ] || [ -L "$CORP_FILE" ]; then
+	MB_CORPORATE_VALIDATE="$CORP_FILE" ucode -e '
+		import { lstat, dirname } from "fs";
+		let path = getenv("MB_CORPORATE_VALIDATE"), file = lstat(path), parent = lstat(dirname(path));
+		exit(file != null && file.type == "file" && file.uid == 0 && (file.mode & 0o777) == 0o600 &&
+			parent != null && parent.type == "directory" && parent.uid == 0 && (parent.mode & 0o777) == 0o700 ? 0 : 1);
+	' || { echo 'unsafe corporate policy file' >&2; exit 1; }
+	CORP_SETS="$(cat "$CORP_FILE")"
+fi
+CORP_PRE="
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_direct return
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy $COUNTER tproxy ip to :$PORT meta mark set $MARK accept
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_direct return
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_proxy $COUNTER tproxy ip to :$PORT meta mark set $MARK accept"
+CORP_FWD="
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_direct accept
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy drop
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_direct accept
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_proxy drop"
+CORP_DNS="
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_direct return
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy return
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_direct return
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_proxy return"
+
 # Kill-switch leak-guard собирается в forward-цепочку только при MB_KILL_SWITCH=1.
-FORWARD=""
+FORWARD="
+ chain forward {
+ type filter hook forward priority filter; policy accept;$CORP_FWD
+ }"
 if [ "$KILL" = 1 ]; then
 	FORWARD="
 	chain forward {
-		type filter hook forward priority filter; policy accept;
+		type filter hook forward priority filter; policy accept;$CORP_FWD
 		iifname \"$LAN\" ip daddr $V4_LOCAL accept
 		iifname \"$LAN\" ip6 daddr $V6_LOCAL accept$FORCE_FWD$BYPASS_FWD
 		iifname \"$LAN\" $COUNTER drop
@@ -127,19 +165,19 @@ fi
 # заканчивались return, так что порядок между ними ничего не менял, — зато теперь force не может
 # утащить DNS в tproxy. Клиентский :53 обязан идти в dns_dnat -> Xray dns-инбаунд (raw-UDP-53 через
 # прокси не ходит), и это верно независимо от того, что пользователь вписал в список.
-nft -f - <<EOF
+nft -f - <<EOF || exit 1
 table inet monkey_business
 delete table inet monkey_business
-table inet monkey_business {$BYPASS_SETS$FORCE_SETS
+table inet monkey_business {$BYPASS_SETS$FORCE_SETS$CORP_SETS
 	chain prerouting {
-		type filter hook prerouting priority mangle; policy accept;
+		type filter hook prerouting priority mangle; policy accept;$CORP_PRE
 		ip daddr $V4_LOCAL return
 		ip6 daddr $V6_LOCAL return
 		iifname "$LAN" meta l4proto { tcp, udp } th dport 53 return$FORCE_PRE$BYPASS_PRE
 		iifname "$LAN" meta l4proto { tcp, udp } $COUNTER tproxy to :$PORT meta mark set $MARK
 	}
 	chain dns_dnat {
-		type nat hook prerouting priority -105; policy accept;
+		type nat hook prerouting priority -105; policy accept;$CORP_DNS
 		iifname "$LAN" meta l4proto { tcp, udp } th dport 53 $COUNTER redirect to :$DNS_PORT
 	}$FORWARD
 }
@@ -183,8 +221,8 @@ fi
 # крутился бы вечно, а восемь снятий с запасом покрывают любое реальное накопление.
 i=0
 while [ "$i" -lt 8 ] && ip rule del fwmark "$MARK" lookup "$TABLE" 2>/dev/null; do i=$((i + 1)); done
-ip rule add fwmark "$MARK" lookup "$TABLE" 2>/dev/null || true
-ip route add local 0.0.0.0/0 dev lo table "$TABLE" 2>/dev/null || true
+ip rule add fwmark "$MARK" lookup "$TABLE" 2>/dev/null || exit 1
+ip route replace local 0.0.0.0/0 dev lo table "$TABLE" 2>/dev/null || exit 1
 
 # force=[…] перечисляет РЕАЛЬНО принятые ядром адреса, а не разобранные из списка: при bypass=0
 # force-сетов нет вовсе, а отклонённая запись выше уже отдельной строкой в логе. Иначе строка

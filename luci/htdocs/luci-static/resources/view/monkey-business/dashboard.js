@@ -13,7 +13,6 @@
 'require view.monkey-business.dash.serverlist as serverlist';
 'require view.monkey-business.dash.routing as routing';
 'require view.monkey-business.dash.components as components';
-'require view.monkey-business.dash.rules as rules';
 'require view.monkey-business.dash.geosheet as geosheet';
 
 style.add(
@@ -57,7 +56,7 @@ return view.extend({
       api.serversList().catch(function () {
         return {};
       }),
-      uci.load(store.CONF).catch(function () {
+      (L.hasViewPermission() ? uci.load(store.CONF) : Promise.resolve(null)).catch(function () {
         return null;
       }),
       api.geoStatus().catch(function () {
@@ -66,6 +65,7 @@ return view.extend({
       api.hysteriaStatus().catch(function () {
         return {};
       }),
+      api.routingGet(),
     ]);
   },
 
@@ -84,13 +84,15 @@ return view.extend({
       return Promise.all([
         api.status(),
         api.serversList(),
+        api.routingGet(),
         api.geoStatus().catch(function () {
           return geo;
         }),
       ])
         .then(function (r) {
           servers = (r[1] || {}).servers || servers;
-          geo = r[2] || geo;
+          route.update(r[2]);
+          geo = r[3] || geo;
           comps.geo(geo);
           paint(r[0] || {});
         })
@@ -100,31 +102,16 @@ return view.extend({
     }
 
     function changed() {
-      uci.unload(store.CONF);
-
-      return Promise.all([
-        refresh(),
-        uci.load(store.CONF).then(function () {
-          route.update();
-        }),
-      ]);
+      return refresh();
     }
 
     function openGeo() {
       geosheet.open({ geo: geo, onChanged: changed });
     }
 
-    function openRules() {
-      rules.open({
-        direct: uci.get(store.CONF, 'global', 'custom_direct') || '',
-        proxy: uci.get(store.CONF, 'global', 'custom_proxy') || '',
-        onSaved: changed,
-      });
-    }
-
     card = status.render(data[0] || {}, { readonly: readonly, onGeo: openGeo, onDone: changed });
     list = serverlist.render({ readonly: readonly, onChanged: changed });
-    route = routing.render({ readonly: readonly, onEdit: openRules, onChanged: changed });
+    route = routing.render({ readonly: readonly, snapshot: data[5], onChanged: changed });
     comps = components.render({ readonly: readonly, onGeo: openGeo });
     comps.geo(geo);
     comps.hysteria(data[4] || {});
@@ -133,7 +120,11 @@ return view.extend({
     poll.add(function () {
       return api
         .status()
-        .then(paint)
+        .then(function (cur) {
+          paint(cur);
+
+          return api.routingGet().then(route.update);
+        })
         .catch(function () {
           card.stale();
         });

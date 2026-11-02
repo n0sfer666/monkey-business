@@ -101,7 +101,7 @@ function mergeKeepingOrder(existing, fresh, id) {
 const NAME_MAX = 64;
 
 function validUrl(url) {
-	return match(url, /^https?:\/\/[^ \t\r\n]+$/i) != null;
+	return match(url, /^https:\/\/[^ \t\r\n]+$/i) != null;
 }
 
 function subscriptionUpdate(ctx, args) {
@@ -120,21 +120,28 @@ function subscriptionUpdate(ctx, args) {
 		return { error: "fetch failed", kept: length(ctx.getServers()) };
 
 	let res = parse(resp.body);
+	if (length(res.servers) > 2000) return { error: "subscription_too_large", max: 2000 };
 	if (length(res.servers) == 0)
 		return { error: "no servers parsed", format: res.format, kept: length(ctx.getServers()) };
 
-	ctx.setServers(mergeKeepingOrder(ctx.getServers(), res.servers, id));
-	ctx.setSubscriptionUrl(id, url);
-	if (resp.userinfo != null && resp.userinfo != "")
-		ctx.setUserinfo(id, parseUserinfo(resp.userinfo));
-	// Перевыбираем активный ТОЛЬКО если прежнего в списке больше нет. Обновление подписки идёт и по
-	// крону (subupdate.sh, config_apply он намеренно не зовёт), а безусловный selectBest возвращал бы
-	// указатель на servers[0] раз в сутки: failover, уведший трафик на живой сервер, оказывался бы
-	// отменён на бумаге — дашборд показывал бы не тот сервер, через который идёт трафик, а watchdog
-	// принял бы смену тега за ручной выбор человека, сбросил фазу и обнулил backoff посреди инцидента.
-	if (ctx.getSelectedServer() == null)
-		selectBest(ctx);
-	return { format: res.format, added: length(res.servers), errors: res.errors };
+	let publish = function() {
+		if (ctx.refresh != null) ctx.refresh();
+		let current = ctx.getSubscription(id);
+		if (current == null || current.url != sub.url) return { error: 'subscription_conflict' };
+		let merged = mergeKeepingOrder(ctx.getServers(), res.servers, id);
+		let info = resp.userinfo != null && resp.userinfo != '' ? parseUserinfo(resp.userinfo) : null;
+		if (ctx.storeSubscription != null) {
+			if (!ctx.storeSubscription(id, url, merged, info)) return { error: 'subscription_commit_failed' };
+		} else {
+			if (ctx.setServers(merged) === false) return { error: 'subscription_commit_failed' };
+			ctx.setSubscriptionUrl(id, url);
+			if (info != null) ctx.setUserinfo(id, info);
+		}
+		// The applied snapshot remains authoritative after provider changes/removals.
+		if (ctx.getSelectedServer() == null) selectBest(ctx);
+		return { format: res.format, added: length(res.servers), errors: res.errors };
+	};
+	return ctx.withMutation != null ? ctx.withMutation(publish) : publish();
 }
 
 function newSubId(ctx) {
@@ -175,15 +182,15 @@ function subscriptionAdd(ctx, args) {
 	if (id == null)
 		return { error: "no free subscription id" };
 	let empty = emptyActive(ctx);
-	ctx.addSubscription(id, cleanName(textArg(args, "name")) || "Subscription", url);
+	if (ctx.addSubscription(id, cleanName(textArg(args, "name")) || "Subscription", url) === false) return { error: "subscription_commit_failed" };
 	let res = subscriptionUpdate(ctx, { sub: id, url: url });
 	if (res.error != null) {
-		ctx.removeSubscription(id);
+		ctx.removeSubscription(id, url);
 		return { error: res.error };
 	}
 	res.sub = id;
 	if (empty != null && ctx.setActiveSub(id)) {
-		ctx.removeSubscription(empty);
+		ctx.removeSubscription(empty, "");
 		res.active_sub = id;
 	}
 	return res;

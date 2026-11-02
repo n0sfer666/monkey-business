@@ -17,15 +17,15 @@ return baseclass.extend({
     };
 
     notice.show(
-      _('Ping: %d ok, %d auto-off, %d n/a').format(
+      _('Availability: %d available, %d degraded, %d other').format(
         count(function (r) {
-          return r.latency_ms != null && !r.auto_disabled;
+          return r.state === 'available';
         }),
         count(function (r) {
-          return r.auto_disabled;
+          return r.state === 'degraded';
         }),
         count(function (r) {
-          return r.na;
+          return ['available', 'degraded'].indexOf(r.state) < 0;
         }),
       ),
       'info',

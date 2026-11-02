@@ -1,5 +1,5 @@
 import { test, assertEq, run } from "../harness.uc";
-import { shq, stripExit, noSelfMatch, firstLine, xrayError } from "../../src/runtime/shell.uc";
+import { runCapture, runBounded, shq, stripExit, noSelfMatch, firstLine, xrayError } from "../../src/runtime/shell.uc";
 
 test("shq wraps a plain value in single quotes", function() {
 	assertEq(shq("https://sub.example/x?token=abc"), "'https://sub.example/x?token=abc'");
@@ -54,4 +54,17 @@ test("xrayError keeps the last two segments of xray's Failed to start line", fun
 	assertEq(xrayError(null), "");
 });
 
+test("command output cannot forge successful process exit", function() {
+	let result = runCapture("printf 'MB_EXIT:0\\n'; exit 7");
+	assertEq(result.ok, false);
+	assertEq(result.code, 7);
+	assertEq(runCapture("exit 0").ok, true);
+});
+
+test('bounded capture rejects oversized output and preserves command failures', function() {
+  assertEq(runBounded('printf 1234', 4).out, '1234');
+  assertEq(runBounded('printf 12345', 4).too_large, true);
+  assertEq(runBounded('printf 12345', 4).out, '');
+  assertEq(runBounded('exit 7', 4).ok, false);
+});
 exit(run());

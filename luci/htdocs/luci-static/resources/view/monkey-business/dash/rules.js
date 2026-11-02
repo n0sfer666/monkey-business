@@ -30,7 +30,7 @@ return baseclass.extend({
     var fd = E('span', { class: 'mb-cr-fd' });
     var cancel = E('button', { type: 'button', class: 'mb-btn' }, [_('Cancel')]);
     var save = E('button', { type: 'button', class: 'mb-btn mb-btn-primary', 'aria-describedby': errs.id }, [
-      _('Save & Apply'),
+      o.onDraft ? _('Done') : _('Save & Apply'),
     ]);
     var items = [];
     var busy = false;
@@ -127,6 +127,12 @@ return baseclass.extend({
 
     function submit() {
       if (busy || items.length) return;
+      if (o.onDraft) {
+        o.onDraft({ direct: text('direct'), proxy: text('proxy') });
+        s.close();
+
+        return;
+      }
       busy = true;
       paint();
       api
