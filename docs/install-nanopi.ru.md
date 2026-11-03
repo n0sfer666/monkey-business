@@ -279,11 +279,13 @@ Xray, но и файрвол; панель показывает (✓/✗), чт�
 
 Проверьте выходной путь:
 
-- **Dashboard → Check exit IP** — пробит ip-api.com *через правила сплита*; вы должны увидеть страну
-  вашего VPN-сервера. (Добавьте ip-api.com в список *Direct*, чтобы увидеть свой реальный IP.)
+- **Dashboard → Check exit IP** — запрашивает api.ip.sb *через правила сплита*. Результат показывает
+  внешний IP и страну для этого маршрута; исключение Direct может вернуть IP вашего провайдера.
+  При ошибке поясняется, истекло ли время ожидания, отказал ли сервис или некорректен его ответ.
+  Неудачная проверка внешнего IP сама по себе не означает, что VPN не работает.
 - Из шелла:
   ```sh
-  # ubus call monkey-business check_exit '{"domain":"ip-api.com"}'
+  # ubus call monkey-business check_exit '{}'
   # pidof xray && echo "xray running"
   # nft list table inet monkey_business        # ruleset TPROXY присутствует
   # logread | grep -iE 'xray|monkey-business'  # рантайм-логи

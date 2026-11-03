@@ -281,11 +281,13 @@ reliable one first.
 
 Verify the exit path:
 
-- **Dashboard → Check exit IP** — probes ip-api.com *through the split rules*; you should see your
-  VPN server's country. (Add ip-api.com to the *Direct* list to see your real IP instead.)
+- **Dashboard → Check exit IP** — queries api.ip.sb *through the split rules*. The result shows
+  the external IP and country for that route; a direct exception can return your ISP's IP.
+  Lookup errors explain whether the request timed out, the service refused it, or its response
+  was invalid. An unsuccessful IP lookup does not by itself mean that the VPN is down.
 - From the shell:
   ```sh
-  # ubus call monkey-business check_exit '{"domain":"ip-api.com"}'
+  # ubus call monkey-business check_exit '{}'
   # pidof xray && echo "xray running"
   # nft list table inet monkey_business        # TPROXY ruleset present
   # logread | grep -iE 'xray|monkey-business'  # runtime logs
