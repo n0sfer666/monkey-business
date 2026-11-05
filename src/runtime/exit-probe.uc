@@ -53,7 +53,8 @@ function probeExit(sh, proxy, domain, directory) {
 	let base = directory + '/exit-' + nonce(), result, stage = 'prepare', status = null;
 	try {
 		let url = 'https://' + domain + (domain == 'api.ip.sb' ? '/geoip' : '/json?fields=status,message,query,country,countryCode');
-		let config = 'url = ' + sprintf('%J', url) + '\noutput = ' + sprintf('%J', base + '.body') + '\n' +
+		let config = 'url = ' + sprintf('%J', url) + '\nuser-agent = "monkey-business-exit-check"\n' +
+			'output = ' + sprintf('%J', base + '.body') + '\n' +
 			(proxy ? 'proxy = "socks5h://127.0.0.1:' + (forced != null ? forced.port : 10808) + '"\nnoproxy = ""\n' +
 				(forced != null ? 'proxy-user = ' + sprintf('%J', forced.credentials.user + ':' + forced.credentials.pass) + '\n' : '') : 'proxy = ""\n');
 		if (!atomicPrivate(base + '.conf', config)) {

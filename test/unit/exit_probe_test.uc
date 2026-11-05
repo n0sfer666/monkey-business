@@ -14,8 +14,16 @@ function fixture(code, http, body) {
 		assertEq(lstat(DIR).mode & 0o777, 0o700);
 		let request = readfile(config), output = match(request, /output = "([^"]+)"/)[1];
 		assert(index(request, 'url = "https://api.ip.sb/geoip"') >= 0);
-		if (body != null) writefile(output, body);
-		return { ok: code == 0, code: code, out: http };
+		let responseCode = code, responseHttp = http, responseBody = body;
+		if (http == 'provider') {
+			if (index(request, 'user-agent = "monkey-business-exit-check"') >= 0) {
+				responseCode = 0; responseHttp = '200'; responseBody = '{"ip":"203.0.113.1"}';
+			} else {
+				responseCode = 22; responseHttp = '403'; responseBody = 'synthetic-private-body';
+			}
+		}
+		if (responseBody != null) writefile(output, responseBody);
+		return { ok: responseCode == 0, code: responseCode, out: responseHttp };
 	} };
 }
 function check(code, http, body) {
@@ -42,6 +50,8 @@ test('transport failures retain safe cause and HTTP metadata', function() {
 	}
 });
 test('successful HTTP requires bounded JSON with a valid IP', function() {
+	assertEq(check(0, 'provider', null),
+		{ probe: 'api.ip.sb', ip: '203.0.113.1', country: '', code: '' });
 	assertEq(check(0, '200', '{').reason, 'invalid_json');
 	assertEq(check(0, '200', 'null').reason, 'invalid_response');
 	assertEq(check(0, '200', '{"country":"synthetic"}').reason, 'invalid_ip');
