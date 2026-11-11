@@ -33,6 +33,14 @@ V6_LOCAL="{ ::1, fc00::/7, fe80::/10 }"
 # direct-bypass (MB_DIRECT_BYPASS=1): RU-CIDR минует Xray, маршрутизируется ядром нативно.
 # Сеты mb_ru4/mb_ru6 объявляются в таблице, элементы подгружаются из ru4.nft/ru6.nft после создания.
 # prerouting: @mb_ru4/6 -> return (не в tproxy). forward: @mb_ru4/6 -> accept (kill-switch не дропает RU).
+# Domains and geo lists require Xray's matcher. Their resolved addresses cannot
+# safely use a kernel geo shortcut. IP-only lists retain the force-set fast path.
+MATCH_PROTOCOL=""
+if printf '%s\n' "$FORCE" | sed '/^[[:space:]]*#/d' | tr ',' '\n' | tr -d ' \t\r' | grep -Ev '^#|^$' |
+	grep -Ev '^[0-9]+(\.[0-9]+){3}(/[0-9]+)?$|^[0-9a-fA-F:]*:[0-9a-fA-F:]*(/[0-9]+)?$|^::[fF]{4}:[0-9]+(\.[0-9]+){3}(/[0-9]+)?$' | grep -q .; then
+	MATCH_PROTOCOL='meta l4proto != { tcp, udp } '
+fi
+
 BYPASS_SETS=""
 BYPASS_PRE=""
 BYPASS_FWD=""
@@ -41,11 +49,11 @@ if [ "$BYPASS" = 1 ]; then
 	set mb_ru4 { type ipv4_addr; flags interval; auto-merge; }
 	set mb_ru6 { type ipv6_addr; flags interval; auto-merge; }"
 	BYPASS_PRE="
-		iifname \"$LAN\" ip daddr @mb_ru4 return
-		iifname \"$LAN\" ip6 daddr @mb_ru6 return"
+		iifname \"$LAN\" ${MATCH_PROTOCOL}ip daddr @mb_ru4 return
+		iifname \"$LAN\" ${MATCH_PROTOCOL}ip6 daddr @mb_ru6 return"
 	BYPASS_FWD="
-		iifname \"$LAN\" ip daddr @mb_ru4 accept
-		iifname \"$LAN\" ip6 daddr @mb_ru6 accept"
+		iifname \"$LAN\" ${MATCH_PROTOCOL}ip daddr @mb_ru4 accept
+		iifname \"$LAN\" ${MATCH_PROTOCOL}ip6 daddr @mb_ru6 accept"
 fi
 
 # force-proxy (MB_FORCE_PROXY): сырой пользовательский список «через туннель» (UCI custom_proxy).

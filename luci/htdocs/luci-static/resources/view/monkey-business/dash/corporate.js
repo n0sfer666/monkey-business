@@ -38,8 +38,8 @@ function edit(o, rule) {
   var name = E('input', { class: 'mb-input', value: original.name, maxlength: 128 });
   var address = E('input', { class: 'mb-input', value: original.address, inputmode: 'decimal' });
   var port = E('input', { class: 'mb-input', value: original.port, inputmode: 'numeric' });
-  var enabled = E('input', { type: 'checkbox', checked: !!original.enabled });
-  var udp = E('input', { type: 'checkbox', checked: !!original.requires_udp });
+  var enabled = E('input', { type: 'checkbox', checked: original.enabled ? '' : null });
+  var udp = E('input', { type: 'checkbox', checked: original.requires_udp ? '' : null });
   var errors = E('div', { role: 'alert', class: 'mb-bad' });
   var save = E('button', { type: 'button', class: 'mb-btn mb-btn-primary' }, [_('Done')]);
   var s;
@@ -147,8 +147,8 @@ return baseclass.extend({
         var changed = JSON.stringify(appliedRule) !== JSON.stringify(rule);
         var toggle = E('input', {
           type: 'checkbox',
-          checked: !!rule.enabled,
-          disabled: o.readonly,
+          checked: rule.enabled ? '' : null,
+          disabled: o.readonly ? '' : null,
           'aria-label': _('Via VPN'),
         });
 
@@ -184,7 +184,7 @@ return baseclass.extend({
             {
               type: 'button',
               class: 'mb-btn',
-              disabled: o.readonly,
+              disabled: o.readonly ? '' : null,
               click: function () {
                 edit(o, rule);
               },
@@ -196,7 +196,7 @@ return baseclass.extend({
             {
               type: 'button',
               class: 'mb-btn',
-              disabled: o.readonly,
+              disabled: o.readonly ? '' : null,
               click: function () {
                 removed.push(rule);
                 candidate.corporate_rules = candidate.corporate_rules.filter(function (item) {
@@ -246,7 +246,7 @@ return baseclass.extend({
           {
             type: 'button',
             class: 'mb-btn',
-            disabled: o.readonly,
+            disabled: o.readonly ? '' : null,
             click: function () {
               edit(o);
             },

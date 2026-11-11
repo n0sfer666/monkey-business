@@ -67,7 +67,7 @@ test("routing mode: gfwlist cn proxies the gfw list", function() {
 test("routing mode: gfwlist ru/ir has no blocked list, only custom proxy", function() {
 	for (let region in ["ru", "ir"]) {
 		let r = buildRouting({ routing_mode: "gfwlist", local_region: region, ipv6_block: "0", custom_proxy: "x.com" });
-		assertEq(r.rules[0], { type: "field", domain: ["x.com"], outboundTag: "proxy" });
+		assertEq(r.rules[0], { type: "field", domain: ["x.com"], outboundTag: "proxy", inboundTag: ["tproxy-in", "socks-test"] });
 		for (let rule in r.rules)
 			if (exists(rule, "domain"))
 				for (let v in rule.domain)
@@ -358,12 +358,33 @@ test("no socks inbound by default", function() {
 	assertEq(out.inbounds[0].tag, "tproxy-in");
 });
 
-test("custom lists ignored in global mode", function() {
-	let r = buildRouting({ routing_mode: "global", custom_direct: "example.com", custom_proxy: "x.com",
-		ipv6_block: "0" });
-	for (let rule in r.rules)
-		assert(!(exists(rule, "domain") && index(rule.domain, "example.com") >= 0), "no custom rule in global");
-	assertEq(r.rules[0].ip, ["geoip:private"]);
+test("custom lists override every routing preset", function() {
+	for (let mode in ["global", "bypass-local", "gfwlist"]) {
+		let r = buildRouting({ routing_mode: mode, custom_direct: "example.com\n198.51.100.0/24",
+			custom_proxy: "x.com\n203.0.113.0/24", ipv6_block: "1" });
+		assertEq(r.rules[0].domain, ["example.com"]);
+		assertEq(r.rules[0].inboundTag, ["tproxy-in", "socks-test"]);
+		assertEq(r.rules[0].outboundTag, "direct");
+		assertEq(r.rules[1].ip, ["198.51.100.0/24"]);
+		assertEq(r.rules[2].domain, ["x.com"]);
+		assertEq(r.rules[2].outboundTag, "proxy");
+		assertEq(r.rules[3].ip, ["203.0.113.0/24"]);
+		assertEq(r.rules[4].outboundTag, "block");
+	}
+});
+
+test("custom proxy cannot hijack bootstrap DNS or health identity", function() {
+	let out = generate({ global: { routing_mode: "global", custom_proxy: "8.8.8.8" },
+		server: SERVER_A, dns: { direct_dns: "8.8.8.8" },
+		health: { port: 12099, credentials: { user: "0123456789abcdef0123456789abcdef", pass: "abcdef0123456789abcdef0123456789" } } });
+	assertEq(out.routing.rules[0].inboundTag, ["health"]);
+	assertEq(out.routing.rules[0].outboundTag, "proxy");
+	assertEq(out.routing.rules[1].inboundTag, ["tproxy-in", "socks-test"]);
+	assertEq(out.routing.rules[1].ip, ["8.8.8.8"]);
+	assertEq(out.routing.rules[1].outboundTag, "proxy");
+	assertEq(out.routing.rules[2].ip, ["8.8.8.8"]);
+	assertEq(out.routing.rules[2].outboundTag, "direct");
+	assert(!exists(out.routing.rules[2], "inboundTag"), "bootstrap is independent of user inbound lists");
 });
 
 exit(run());

@@ -1,33 +1,58 @@
 'use strict';
 'require baseclass';
+'require view.monkey-business.kit.field as field';
+'require view.monkey-business.kit.style as style';
 'require view.monkey-business.api as api';
 'require view.monkey-business.kit.notify as notice';
+
+style.add(
+  'set-availability',
+  [
+    '.mb .mb-availability{display:flex;flex-direction:column;gap:16px;padding:16px;margin-top:14px;min-width:0}',
+    '.mb .mb-availability-head{display:flex;flex-direction:column;gap:6px}',
+    '.mb .mb-availability-head p{margin:0}',
+    '.mb .mb-availability-targets{display:flex;flex-direction:column;gap:14px}',
+    '.mb .mb-availability-target{display:grid;grid-template-columns:minmax(0,1fr) 140px;gap:12px;align-items:end}',
+    '.mb .mb-availability-label{display:flex;flex-direction:column;gap:6px;min-width:0}',
+    '.mb .mb-availability-actions{display:flex;justify-content:flex-end}',
+    style.MOBILE + '{',
+    '.mb .mb-availability-target{grid-template-columns:minmax(0,1fr)}',
+    '.mb .mb-availability-actions .mb-btn{width:100%;white-space:normal}',
+    '}',
+  ].join(''),
+);
 
 return baseclass.extend({
   render: function (initial) {
     if (!initial || initial.error) return E('p', {}, [_('Availability settings unavailable')]);
     var revision = initial.revision;
     var fields = initial.targets.map(function (target, index) {
+      var url = field.text({
+        id: 'mb-availability-url-' + index,
+        value: target.url,
+        onInput: function () {},
+      });
+
+      url.type = 'url';
+      url.maxLength = 1024;
+
       return {
-        url: E('input', {
-          type: 'url',
-          value: target.url,
-          maxlength: 1024,
-          'aria-label': _('HTTPS target') + ' ' + (index + 1),
-        }),
-        code: E(
-          'select',
-          { 'aria-label': _('Expected status') + ' ' + (index + 1) },
-          [200, 204].map(function (code) {
-            return E('option', { value: code, selected: code === target.expected_status ? '' : null }, [String(code)]);
+        url: url,
+        code: field.select({
+          id: 'mb-availability-code-' + index,
+          value: String(target.expected_status),
+          options: [200, 204].map(function (code) {
+            return { value: String(code), label: String(code) };
           }),
-        ),
+          onChange: function () {},
+        }),
       };
     });
     var apply = E(
       'button',
       {
-        class: 'mb-btn',
+        type: 'button',
+        class: 'mb-btn mb-btn-primary',
         click: function () {
           apply.disabled = true;
           var targets = fields.map(function (field) {
@@ -54,22 +79,32 @@ return baseclass.extend({
       [_('Apply availability targets')],
     );
 
-    return E(
-      'section',
-      { class: 'mb-panel' },
-      [
-        E('h3', {}, [_('HTTPS availability targets')]),
-        E('p', {}, [
+    return E('section', { class: 'mb-panel mb-availability' }, [
+      E('div', { class: 'mb-availability-head' }, [
+        E('h2', {}, [_('HTTPS availability targets')]),
+        E('p', { class: 'mb-muted' }, [
           _(
             'Two distinct hosts. TLS verification is required; redirects are rejected. Applies only to availability checks.',
           ),
         ]),
-      ].concat(
-        fields.map(function (field) {
-          return E('div', {}, [field.url, field.code]);
+      ]),
+      E(
+        'div',
+        { class: 'mb-availability-targets' },
+        fields.map(function (target, index) {
+          return E('div', { class: 'mb-availability-target' }, [
+            E('label', { class: 'mb-availability-label', for: target.url.id }, [
+              E('span', {}, [_('HTTPS target') + ' ' + (index + 1)]),
+              target.url,
+            ]),
+            E('label', { class: 'mb-availability-label', for: target.code.id }, [
+              E('span', {}, [_('Expected status')]),
+              target.code,
+            ]),
+          ]);
         }),
-        [apply],
       ),
-    );
+      E('div', { class: 'mb-availability-actions' }, [apply]),
+    ]);
   },
 });

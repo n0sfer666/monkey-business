@@ -90,7 +90,7 @@ return baseclass.extend({
       );
       fd.textContent = total
         ? _('Fix the highlighted lines to save')
-        : _('Applies in split modes only, ignored in “Everything via VPN”');
+        : _('Applies in every routing mode, before the mode preset');
       fm.textContent = msg.mobileFoot(total, total - mine);
       fd.classList.toggle('mb-bad', total > 0);
       fm.classList.toggle('mb-bad', total > 0);

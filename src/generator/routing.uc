@@ -89,11 +89,14 @@ function buildRouting(g, directDns, corporate, localAddresses) {
 		push(rules, field);
 	}
 
-	// custom direct/proxy — только в split-tunnel (не в global), ПЕРЕД правилами режима.
+	// Пользовательские исключения действуют во всех режимах, ПЕРЕД пресетом режима.
 	// Должны идти ДО ipv6-block: явный whitelist (в т.ч. IPv6) перекрывает блок ::/0.
-	if (mode != "global")
-		for (let r in customRules(g))
-			push(rules, r);
+	// Only user traffic receives these overrides. Xray-generated resolver traffic
+	// must still reach the bootstrap DNS directly even if it is in custom_proxy.
+	for (let r in customRules(g)) {
+		r.inboundTag = ["tproxy-in", "socks-test"];
+		push(rules, r);
+	}
 
 	// direct_dns-резолвер жёстко в direct: bootstrap туннеля резолвит домен сервера через него,
 	// и этот резолв НЕ должен уходить в ещё не поднятый туннель (не полагаемся на geoip:ru — geoip.dat

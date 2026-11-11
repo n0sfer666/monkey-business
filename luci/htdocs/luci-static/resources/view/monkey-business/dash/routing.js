@@ -42,7 +42,7 @@ style.add(
 function select(id, options, readonly) {
   return E(
     'select',
-    { id: id, class: 'mb-input mb-dash-rsel', disabled: readonly },
+    { id: id, class: 'mb-input mb-dash-rsel', disabled: readonly ? '' : null },
     options.map(function (o) {
       return E('option', { value: o.value }, [o.label]);
     }),
@@ -56,10 +56,12 @@ return baseclass.extend({
     var mode = select('mb-dash-mode', model.MODES, o.readonly);
     var region = select('mb-dash-region', model.REGIONS, o.readonly);
     var message = E('p', { role: 'status', 'aria-live': 'polite', class: 'mb-muted' });
-    var save = E('button', { type: 'button', class: 'mb-btn mb-btn-primary', disabled: o.readonly }, [
+    var save = E('button', { type: 'button', class: 'mb-btn mb-btn-primary', disabled: o.readonly ? '' : null }, [
       _('Save & Apply'),
     ]);
-    var discard = E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly }, [_('Discard changes')]);
+    var discard = E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly ? '' : null }, [
+      _('Discard changes'),
+    ]);
     var corporateView;
     var root;
 
@@ -150,7 +152,9 @@ return baseclass.extend({
       mode,
       E('label', { for: region.id }, [_('Region')]),
       region,
-      E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly, click: openRules }, [_('Custom rules')]),
+      E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly ? '' : null, click: openRules }, [
+        _('Custom rules'),
+      ]),
       corporateView.node,
       message,
       save,

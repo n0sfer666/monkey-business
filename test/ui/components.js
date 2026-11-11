@@ -1,5 +1,6 @@
 'use strict';
 // Actual production components; only LuCI transport and fixture data are replaced.
+// LuCI E() sets attributes, including boolean false. Never assign DOM properties here.
 window._ = function (value) {
   return value;
 };
@@ -8,7 +9,6 @@ window.E = function (tag, attrs, children) {
 
   Object.entries(attrs || {}).forEach(function (entry) {
     if (typeof entry[1] === 'function') element.addEventListener(entry[0], entry[1]);
-    else if (['disabled', 'checked', 'value', 'id'].includes(entry[0])) element[entry[0]] = entry[1];
     else if (entry[1] != null) element.setAttribute(entry[0], entry[1]);
   });
   (children || []).flat().forEach(function (child) {
@@ -54,6 +54,11 @@ var candidate = {
     },
   ],
 };
+
+if (new URLSearchParams(location.search).has('disabled-corporate')) {
+  candidate.corporate_rules[0].enabled = 0;
+  candidate.corporate_rules[0].requires_udp = 0;
+}
 var snapshot = {
   revision: 'synthetic-revision',
   enabled: true,
@@ -61,6 +66,9 @@ var snapshot = {
   effective_policy: { corp_fixture: { route: 'direct', reason: 'udp_down' } },
 };
 var api = {
+  routingCheck: async function () {
+    return { items: [] };
+  },
   routingValidate: async function (value) {
     return {
       valid: value.corporate_rules.every(function (r) {
@@ -77,6 +85,22 @@ var api = {
   },
 };
 var cache = {
+  view: {
+    extend: function (value) {
+      return value;
+    },
+  },
+  'view.monkey-business.store': {
+    get: function () {
+      return null;
+    },
+    dirty: function () {
+      return false;
+    },
+    reset: async function () {},
+    save: async function () {},
+    apply: async function () {},
+  },
   baseclass: {
     extend: function (value) {
       return value;
@@ -88,6 +112,9 @@ var cache = {
     },
   },
   ui: {
+    createHandlerFn: function (context, handler) {
+      return handler.bind(context);
+    },
     addNotification: function (_, node) {
       document.body.append(node);
     },
@@ -114,9 +141,37 @@ async function load(name) {
 
   return cache[name];
 }
+window.L = {
+  url: function () {
+    return '#synthetic-navigation';
+  },
+  hasViewPermission: function () {
+    return true;
+  },
+};
 (async function () {
+  if (new URLSearchParams(location.search).has('settings')) {
+    var settings = await load('view.monkey-business.settings');
+
+    window.fixtureSettings = settings;
+    document.querySelector('#fixture').append(
+      settings.render([
+        null,
+        {
+          revision: 'synthetic-settings-revision',
+          targets: [
+            { url: 'https://www.gstatic.com/generate_204', expected_status: 204 },
+            { url: 'https://cp.cloudflare.com/generate_204', expected_status: 204 },
+          ],
+        },
+      ]),
+    );
+    document.documentElement.dataset.ready = 'true';
+
+    return;
+  }
   var routing = await load('view.monkey-business.dash.routing');
-  var panel = routing.render({ snapshot: snapshot, readonly: false });
+  var panel = routing.render({ snapshot: snapshot, readonly: new URLSearchParams(location.search).has('readonly') });
 
   document.querySelector('#fixture').append(panel.node);
   var ping = await load('view.monkey-business.srv.pingbar');
@@ -131,6 +186,22 @@ async function load(name) {
           ]),
         );
     },
+  );
+  var availability = await load('view.monkey-business.set.availability');
+
+  api.availabilitySettingsApply = async function (revision, targets) {
+    window.fixtureSavedTargets = { revision: revision, targets: targets };
+
+    return { revision: 'next-synthetic-revision' };
+  };
+  document.querySelector('#fixture').append(
+    availability.render({
+      revision: 'synthetic-target-revision',
+      targets: [
+        { url: 'https://www.gstatic.com/generate_204', expected_status: 204 },
+        { url: 'https://cp.cloudflare.com/generate_204', expected_status: 204 },
+      ],
+    }),
   );
   window.fixturePanel = panel;
   document.documentElement.dataset.ready = 'true';

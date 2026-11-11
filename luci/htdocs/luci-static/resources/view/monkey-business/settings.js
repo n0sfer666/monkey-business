@@ -38,7 +38,6 @@ return view.extend({
     this.availabilitySettings = data && data[1];
     this.root = E('div', { class: 'mb mb-view mb-set' });
     this.draw();
-    this.root.appendChild(availabilitySettings.render(this.availabilitySettings));
 
     return this.root;
   },
@@ -75,6 +74,7 @@ return view.extend({
       tabs.render('settings'),
       viewbar.render(_('Settings'), _('Defaults are safe'), [reset, save, apply]),
       sections.render(errors, sync, readonly),
+      this.availabilityPanel || (this.availabilityPanel = availabilitySettings.render(this.availabilitySettings)),
     ]);
     sync();
   },

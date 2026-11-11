@@ -257,9 +257,14 @@ firewall as well as the Xray config; the panel lists what the current pair actua
   `All over DoH` sends everything over DoH.
 - **Anti-DPI** — uTLS fingerprint + optional XHTTP padding.
 
-Custom per-domain/IP overrides (split-tunnel modes only) live on the **Dashboard** as two lists:
+Custom per-domain/IP overrides (in every routing mode) live on the **Dashboard** as two lists:
 *Direct (bypass VPN)* and *Via VPN* — one entry per line: `domain`, `IP/CIDR`, `geosite:NAME` or
-`geoip:NAME`.
+`geoip:NAME`. User rules take priority over the selected mode preset; changing the preset keeps
+both lists intact. Corporate rules have higher priority than these lists.
+
+When Via VPN contains domains or geo lists, the RU kernel bypass for TCP/UDP is disabled so Xray can apply
+these exceptions, including domains that resolve to RU addresses. IP/CIDR-only lists retain it. Other protocols keep the existing geo bypass. TCP/UDP routing then
+depends on Xray; with the kill-switch enabled it is blocked while Xray is down.
 
 Press **Save & Apply**.
 
