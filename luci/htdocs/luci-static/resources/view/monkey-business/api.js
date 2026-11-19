@@ -29,7 +29,7 @@ return baseclass.extend({
   setMode: mb('set_mode', ['mode', 'region']),
   setRouting: mb('set_routing', ['direct', 'proxy']),
   routingGet: mb('routing_get'),
-  routingValidate: mb('routing_validate', ['candidate']),
+  routingValidate: mb('routing_validate', ['candidate', 'rule_id']),
   routingApply: mb('routing_apply', ['expected_revision', 'request_id', 'candidate']),
   routingCheck: mb('routing_check', ['direct', 'proxy']),
   serversList: mb('servers_list'),

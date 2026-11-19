@@ -119,7 +119,7 @@ What this does:
     shared downloader → `fetch.sh`,
   - watchdog → `/etc/init.d/monkey-business-observer` + observer/recovery/job helpers, bypass-set builder →
     `ruset.sh`.
-- **Checks runtime deps** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`, `coreutils-timeout`, `flock`, `conntrack`, `curl`, the ucode/rpcd modules) and
+- **Checks runtime deps** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`, `coreutils-timeout`, `flock`, `conntrack`, `curl`, `bind-dig`, the ucode/rpcd modules) and
   installs missing ones one at a time. If a required package fails, **the deploy fails**: silently
   handing over a router without xray is worse than not deploying (override: `MB_ALLOW_MISSING=1`).
 - **Installs NIC firmware v1** (`nicfw.sh apply`) when the `r8152` driver is present — see Section 9.

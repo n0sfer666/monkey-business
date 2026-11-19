@@ -35,17 +35,17 @@ for port in 18081 18082 53; do
 done
 # Use the same production generator as the runtime; no raw user values enter nft.
 cat > "$work/gen.uc" <<'UEOF'
-import { declarations } from '/w/src/generator/corporate-nft.uc';
+import { setsSnapshot } from '/w/src/runtime/corporate.uc';
 let rules = [
  { id: 'wild', name: 'wild', address: '8.8.8.8', enabled: 1, port: '' },
  { id: 'exact', name: 'exact', address: '8.8.8.8', enabled: 0, port: '18081' }
 ];
-print(declarations(rules, { wild: { route: 'proxy' } }));
+print(setsSnapshot(rules, { wild: { route: 'proxy' } }, {}));
 UEOF
-ucode "$work/gen.uc" > "$work/sets.nft"
-chmod 600 "$work/sets.nft"
+ucode "$work/gen.uc" > "$work/sets.json"
+chmod 600 "$work/sets.json"
 ip netns exec mbcorp-r env MB_LAN_IFACE=cr MB_KILL_SWITCH=0 MB_DIRECT_BYPASS=0 \
-	MB_CORPORATE_SETS="$work/sets.nft" sh scripts/firewall/apply.sh >/dev/null
+	MB_CORPORATE_LIB=/w/src MB_CORPORATE_SETS="$work/sets.json" sh scripts/firewall/apply.sh >/dev/null
 fetch() { ip netns exec mbcorp-c curl --noproxy '*' -fsS --max-time 1 "http://8.8.8.8:$1/" 2>/dev/null; }
 i=0
 until [ "$(fetch 18081)" = ok ]; do

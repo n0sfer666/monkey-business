@@ -4,8 +4,6 @@
 import { isTrueByDefault, isIpLike } from "../lib/val.uc";
 import { MATCHER, entries, checkEntry } from "../lib/rules.uc";
 
-import { normalizeRules, orderedRules } from "../lib/corporate.uc";
-
 const GEOSITE_REGION = { ru: "category-ru", cn: "cn", ir: "category-ir" };
 const GFW_TAG = { cn: "gfw" };
 
@@ -69,7 +67,7 @@ function modeRules(mode, region, other) {
 	];
 }
 
-function buildRouting(g, directDns, corporate, localAddresses) {
+function buildRouting(g, directDns, corporate) {
 	let region = g.local_region || "ru";
 	let mode = g.routing_mode || "bypass-local";
 	// local_region "other": нет geo-категории региона (geosite:other/geoip:other невалидны,
@@ -77,17 +75,8 @@ function buildRouting(g, directDns, corporate, localAddresses) {
 	// private всегда direct, судьба «остального» — по routing_mode.
 	let other = (region == "other");
 	let rules = [];
-	// Only LAN interception receives corporate overrides. Bootstrap and diagnostic
-	// inbounds must retain independent routing even for the same destination IP.
-	let normalized = normalizeRules(corporate == null ? [] : corporate, localAddresses);
-	if (length(normalized.errors)) die("invalid corporate rules");
-	for (let rule in orderedRules(normalized.rules)) {
-		let field = { type: "field", inboundTag: ["tproxy-in"],
-			ip: [rule.address + "/32"], network: "tcp,udp",
-			outboundTag: rule.enabled ? "proxy" : "direct" };
-		if (rule.port != "") field.port = rule.port;
-		push(rules, field);
-	}
+	if (corporate)
+		push(rules, { type: "field", inboundTag: ["corporate-in"], outboundTag: "proxy" });
 
 	// Пользовательские исключения действуют во всех режимах, ПЕРЕД пресетом режима.
 	// Должны идти ДО ipv6-block: явный whitelist (в т.ч. IPv6) перекрывает блок ::/0.

@@ -22,7 +22,7 @@ done
 # sandboxed QEMU network cannot reliably connect to public HTTPS endpoints.
 sed -i 's#https://downloads.openwrt.org/#http://10.0.2.2:18981/openwrt/#g' /etc/apk/repositories.d/*.list
 apk update >/tmp/mb-apk.log 2>&1 || cat /tmp/mb-apk.log
-apk add curl coreutils-timeout conntrack ucode-mod-socket kmod-nft-socket kmod-nft-tproxy ip-full kmod-veth >>/tmp/mb-apk.log 2>&1 || { cat /tmp/mb-apk.log; exit 1; }
+apk add curl coreutils-timeout conntrack ucode-mod-socket kmod-nft-socket kmod-nft-tproxy ip-full kmod-veth bind-dig >>/tmp/mb-apk.log 2>&1 || { cat /tmp/mb-apk.log; exit 1; }
 wget -q -T 15 -O /tmp/mb-fixture-ca.pem http://10.0.2.2:18981/fixture-ca.pem
 wget -q -T 15 -O /tmp/mb-relay-client http://10.0.2.2:18981/relay-client
 chmod 700 /tmp/mb-relay-client

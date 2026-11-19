@@ -117,7 +117,7 @@ with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22" } { sh scrip
   - watchdog → `/etc/init.d/monkey-business-observer` + observer/recovery/job helpers, сборщик bypass-сетов →
     `ruset.sh`, общая загрузка → `fetch.sh`,
   - прошивка USB-сетевухи → `nicfw.sh` + `firmware/rtl8153b-2.fw`, её watchdog → `nicwatch.sh`.
-- **Проверяет рантайм-зависимости** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`, `coreutils-timeout`, `flock`, `conntrack`, `curl`, ucode/rpcd-модули) и
+- **Проверяет рантайм-зависимости** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`, `coreutils-timeout`, `flock`, `conntrack`, `curl`, `bind-dig`, ucode/rpcd-модули) и
   ставит недостающие по одному. Если критичный пакет не встал — **деплой падает**: отдать роутер
   без xray молча хуже, чем не задеплоить (обойти осознанно: `MB_ALLOW_MISSING=1`).
 - **Ставит прошивку NIC v1** (`nicfw.sh apply`), если найден драйвер `r8152` — см. Раздел 9.

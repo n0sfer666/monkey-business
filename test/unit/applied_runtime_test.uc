@@ -9,7 +9,7 @@ import { shq } from '../../src/runtime/shell.uc';
 const CONF = '/etc/monkey-business';
 const DIR = '/tmp/mb-runtime';
 const FILES = [CONF + '/xray.json', CONF + '/hysteria.json', CONF + '/applied.json',
-	DIR + '/corporate-sets.nft', DIR + '/corporate.json', DIR + '/firewall-applied', '/usr/share/xray/geoip.dat', '/usr/share/xray/geosite.dat'];
+	DIR + '/corporate-sets.json', DIR + '/corporate.json', DIR + '/firewall-applied', '/usr/share/xray/geoip.dat', '/usr/share/xray/geosite.dat'];
 mkdir(CONF, 0o700); mkdir('/usr/share/xray', 0o755); assert(privateDirectory(DIR));
 let saved = {};
 for (let file in FILES) saved[file] = readfile(file);

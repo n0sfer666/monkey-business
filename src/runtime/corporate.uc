@@ -1,12 +1,49 @@
 // Snapshot publication follows the successful nft transaction, never the intention.
 import { readfile, rename, unlink, lstat } from 'fs';
 import { effective } from '../lib/health.uc';
-import { declarations, update } from '../generator/corporate-nft.uc';
+import { domainName, projectRules } from '../lib/corporate.uc';
+import { update } from '../generator/corporate-nft.uc';
 import { privateDirectory, atomicPrivate, privateJson, nonce } from './private-store.uc';
 
 const DIR = '/tmp/mb-runtime';
 const POLICY = DIR + '/corporate.json';
-const SETS = DIR + '/corporate-sets.nft';
+const SETS = DIR + '/corporate-sets.json';
+const LIMIT = 1048576;
+
+function retainedDns(rules, dns) {
+	let retained = {};
+	for (let rule in rules)
+		if (dns != null && dns[rule.address] != null) retained[rule.address] = dns[rule.address];
+	return retained;
+}
+
+function policySnapshot(rules, policies, dns, revision, now) {
+	let projected = projectRules(rules, policies, dns, now);
+	return { revision: revision, policies: policies, rules: rules, dns: dns || {},
+		direct_dns: projected.direct_dns, conflicts: projected.conflicts };
+}
+
+function setsSnapshot(rules, policies, dns) {
+	return sprintf('%J', { rules: rules, policies: policies, dns: dns || {} });
+}
+
+function ruleStatuses(rules, policy, now) {
+	let status = {};
+	for (let rule in rules) {
+		let answer = policy?.dns?.[rule.address], state = null;
+		if (domainName(rule.address) != null) {
+			state = 'pending';
+			if (answer != null) {
+				if (now >= answer.stale_until || !length(answer.addresses)) state = 'unresolved';
+				else if (answer.error != null) state = 'stale';
+				else state = 'ready';
+			}
+		}
+		let conflict = policy?.conflicts?.[rule.id] == true;
+		if (state != null || conflict) status[rule.id] = { state: state, conflict: conflict };
+	}
+	return status;
+}
 function planPolicy(rules, old, health, enabled, now, manual) {
 	let out = {};
 	for (let rule in rules) {
@@ -23,19 +60,21 @@ function planPolicy(rules, old, health, enabled, now, manual) {
 }
 function corporateRuntime(sh, io) {
 	io = io || { write: atomicPrivate, rename: rename };
-	function read() { return privateJson(POLICY, 65536); }
-	function install(rules, policies, revision) {
+	function read() { return privateJson(POLICY, LIMIT); }
+	function install(rules, policies, revision, dns) {
 		if (!privateDirectory(DIR)) return 'unsafe_runtime_directory';
 		let before = read(), oldSets = readfile(SETS), oldPolicy = readfile(POLICY);
 		if (before == null && length(rules)) return 'policy_snapshot_missing';
 		let prefix = DIR + '/policy-' + nonce(), error = null, attempted = false, published = false;
 		let files = ['.apply', '.rollback', '.sets', '.policy', '.old-sets', '.old-policy'];
 		try {
-			// Every allocation precedes the kernel transaction. Publication uses rename.
-			let staged = io.write(prefix + '.apply', update(rules, policies)) &&
-				io.write(prefix + '.rollback', update(before != null ? before.rules || rules : [], before != null ? before.policies : {})) &&
-				io.write(prefix + '.sets', declarations(rules, policies)) &&
-				io.write(prefix + '.policy', sprintf('%J', { revision: revision, policies: policies, rules: rules })) &&
+			let now = +split(readfile('/proc/uptime') || '0', ' ')[0];
+			// Stage publication before touching the kernel. Firewall reloads regenerate
+			// relative timeouts from absolute deadlines rather than reusing an nft batch.
+			let staged = io.write(prefix + '.apply', update(rules, policies, dns, now)) &&
+				io.write(prefix + '.rollback', update(before?.rules || [], before?.policies || {}, before?.dns, now)) &&
+				io.write(prefix + '.sets', setsSnapshot(rules, policies, dns)) &&
+				io.write(prefix + '.policy', sprintf('%J', policySnapshot(rules, policies, dns, revision, now))) &&
 				(oldSets == null || io.write(prefix + '.old-sets', oldSets)) &&
 				(oldPolicy == null || io.write(prefix + '.old-policy', oldPolicy));
 			if (!staged) error = 'policy_preparation_failed';
@@ -62,4 +101,4 @@ function corporateRuntime(sh, io) {
 
 	return { read: read, install: install };
 }
-export { planPolicy, corporateRuntime, DIR, POLICY, SETS };
+export { planPolicy, corporateRuntime, policySnapshot, setsSnapshot, retainedDns, ruleStatuses, DIR, POLICY, SETS, LIMIT };

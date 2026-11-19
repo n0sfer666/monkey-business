@@ -120,7 +120,21 @@ return baseclass.extend({
           .routingApply(payload.expected_revision, payload.request_id, payload.candidate)
           .then(function (result) {
             if (result.error) {
-              message.textContent = _('Not applied: ') + result.error;
+              var details =
+                Array.isArray(result.items) &&
+                result.items.filter(function (item) {
+                  return item && typeof item.code === 'string';
+                });
+
+              message.textContent =
+                _('Not applied: ') +
+                (details && details.length
+                  ? details
+                      .map(function (item) {
+                        return corporate.scopedMessage(item, payload.candidate.corporate_rules);
+                      })
+                      .join(' · ')
+                  : result.error);
 
               return;
             }

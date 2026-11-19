@@ -65,20 +65,60 @@ var snapshot = {
   candidate: candidate,
   effective_policy: { corp_fixture: { route: 'direct', reason: 'udp_down' } },
 };
+var fixtureRouting = (window.fixtureRouting = {
+  validations: [],
+  applies: [],
+  applied: snapshot.candidate,
+  holdValidation: false,
+  applyDnsFailure: false,
+});
 var api = {
   routingCheck: async function () {
     return { items: [] };
   },
-  routingValidate: async function (value) {
-    return {
-      valid: value.corporate_rules.every(function (r) {
-        return r.name && r.address;
-      }),
-      items: [{ field: 'address', code: 'public_ipv4_required' }],
+  routingValidate: async function (value, id) {
+    fixtureRouting.validations.push({ candidate: value, id: id });
+    if (fixtureRouting.holdValidation) {
+      await new Promise(function (resolve) {
+        fixtureRouting.releaseValidation = resolve;
+      });
+    }
+    var normalized = structuredClone(value);
+    var rule = normalized.corporate_rules.find(function (entry) {
+      return entry.id === id;
+    });
+    var codes = {
+      'https://vpn.example.test': 'invalid_address',
+      'missing.example.test': 'dns_nxdomain',
     };
+
+    if (rule.address === 'lost.example.test') throw new Error('Synthetic RPC failure');
+    if (rule.address === 'bad-response.example.test') return { valid: true, items: [], candidate: {} };
+    if (codes[rule.address]) {
+      return { valid: false, items: [{ id: id, field: 'address', code: codes[rule.address] }] };
+    }
+    rule.name = rule.name.trim();
+    rule.address = rule.address.trim().toLowerCase().replace(/\.$/, '');
+    if (rule.port) rule.port = String(Number(rule.port));
+
+    return { valid: true, items: [], candidate: normalized };
   },
-  routingApply: async function () {
-    return { error: 'synthetic_commit_failure' };
+  routingApply: async function (revision, requestId, value) {
+    fixtureRouting.applies.push({ revision: revision, requestId: requestId, candidate: value });
+    var rule = value.corporate_rules.find(function (entry) {
+      return entry.address === 'rdp.example.test';
+    });
+
+    if (!rule) return { error: 'synthetic_commit_failure' };
+    if (fixtureRouting.applyDnsFailure) {
+      return { error: 'invalid_candidate', items: [{ id: rule.id, field: 'address', code: 'dns_timeout' }] };
+    }
+    fixtureRouting.applied = snapshot.candidate = value;
+    snapshot.revision = 'next-synthetic-revision';
+    snapshot.effective_policy[rule.id] = { route: 'direct', reason: 'rule_off' };
+    snapshot.corporate_status = { [rule.id]: { state: 'ready', conflict: true } };
+
+    return { status: 'applied' };
   },
   routingGet: async function () {
     return snapshot;

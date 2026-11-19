@@ -2,6 +2,12 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## Unreleased
+
+- Allow exact DNS names in Corporate tunnels and refresh their IPv4 routes automatically.
+- Add an explicit Direct, bypass VPN mode for RDP and other destination-specific exceptions.
+- Keep the editor open with actionable errors until Done successfully updates the routing draft.
+
 ## 0.2.0 — 2026-11-02
 
 - Add LAN-only corporate IPv4/port routing with independent HTTPS/UDP fallback,

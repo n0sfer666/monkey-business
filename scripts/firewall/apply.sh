@@ -17,6 +17,8 @@
 set -eu
 
 PORT="${MB_TPROXY_PORT:-12345}"
+CORP_PORT=12346
+[ "$PORT" -ne "$CORP_PORT" ] || CORP_PORT=12347
 MARK="${MB_FWMARK:-1}"
 TABLE="${MB_RT_TABLE:-100}"
 LAN="${MB_LAN_IFACE:-br-lan}"
@@ -117,27 +119,33 @@ fi
 # Corporate sets are always present so the observer can change only their elements
 # in one nft transaction. Boot/reload defaults to direct until health is confirmed.
 CORP_SETS="
- set corp_exact_direct { type ipv4_addr . inet_service; }
- set corp_exact_proxy { type ipv4_addr . inet_service; }
- set corp_wild_direct { type ipv4_addr; }
- set corp_wild_proxy { type ipv4_addr; }"
-# The file is generated in a root-only directory by the runtime coordinator.
-# Missing state means empty rules, never proxy-on-boot by inference from UCI.
-CORP_FILE="${MB_CORPORATE_SETS:-/tmp/mb-runtime/corporate-sets.nft}"
+ set corp_exact_direct { type ipv4_addr . inet_service; flags timeout; }
+ set corp_exact_proxy { type ipv4_addr . inet_service; flags timeout; }
+ set corp_wild_direct { type ipv4_addr; flags timeout; }
+ set corp_wild_proxy { type ipv4_addr; flags timeout; }"
+# Recalculate element lifetimes on every firewall rebuild. A reload must not
+# start the TTL/grace clock of an already installed domain a second time.
+CORP_FILE="${MB_CORPORATE_SETS:-/tmp/mb-runtime/corporate-sets.json}"
 if [ -e "$CORP_FILE" ] || [ -L "$CORP_FILE" ]; then
-	MB_CORPORATE_VALIDATE="$CORP_FILE" ucode -e '
-		import { lstat, dirname } from "fs";
-		let path = getenv("MB_CORPORATE_VALIDATE"), file = lstat(path), parent = lstat(dirname(path));
-		exit(file != null && file.type == "file" && file.uid == 0 && (file.mode & 0o777) == 0o600 &&
-			parent != null && parent.type == "directory" && parent.uid == 0 && (parent.mode & 0o777) == 0o700 ? 0 : 1);
-	' || { echo 'unsafe corporate policy file' >&2; exit 1; }
-	CORP_SETS="$(cat "$CORP_FILE")"
+	CORP_LIB="${MB_CORPORATE_LIB:-/usr/share/rpcd/ucode/lib/monkey-business}"
+	CORP_SETS="$(ucode -L "$CORP_LIB/generator/*.uc" -L "$CORP_LIB/runtime/*.uc" -e '
+		import { lstat, dirname, readfile } from "fs";
+		import { privateJson } from "private-store";
+		import { declarations } from "corporate-nft";
+		let path = ARGV[0], parent = lstat(dirname(path)), file = lstat(path);
+		if (parent == null || parent.type != "directory" || parent.uid != 0 || (parent.mode & 0o777) != 0o700 ||
+			file == null || (file.mode & 0o777) != 0o600) exit(1);
+		let state = privateJson(path, 1048576);
+		if (state == null) exit(1);
+		let now = +split(readfile("/proc/uptime"), " ")[0];
+		print(declarations(state.rules, state.policies, state.dns, now));
+	' "$CORP_FILE")" || { echo 'unsafe corporate policy file' >&2; exit 1; }
 fi
 CORP_PRE="
  iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_direct return
- iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy $COUNTER tproxy ip to :$PORT meta mark set $MARK accept
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy $COUNTER tproxy ip to 127.0.0.1:$CORP_PORT meta mark set $MARK accept
  iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_direct return
- iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_proxy $COUNTER tproxy ip to :$PORT meta mark set $MARK accept"
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_proxy $COUNTER tproxy ip to 127.0.0.1:$CORP_PORT meta mark set $MARK accept"
 CORP_FWD="
  iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_direct accept
  iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy drop

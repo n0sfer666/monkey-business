@@ -7,9 +7,8 @@ import * as socket from 'socket';
 import { listenerOwner, engineIdentities, acceptedOwner } from './engine-listener.uc';
 
 import { atomicPrivate, privateJson, nonce } from './private-store.uc';
-import { declarations } from '../generator/corporate-nft.uc';
 import { privateDirectory } from './private-store.uc';
-import { DIR, SETS, POLICY, planPolicy } from './corporate.uc';
+import { DIR, SETS, POLICY, LIMIT, planPolicy, policySnapshot, setsSnapshot, retainedDns } from './corporate.uc';
 import { directBypass } from '../lib/bypass.uc';
 import { isTrueByDefault } from '../lib/val.uc';
 import { outboundPayload } from '../lib/outbound.uc';
@@ -91,10 +90,11 @@ function applyRuntime(sh) {
 		let changed = applied != null && (intentOn || predecessor == null || readfile(POLICY) == null ||
 			sprintf('%J', [serverRef(applied.server), outboundPayload(applied.server), applied.dns, applied.anti_dpi, applied.hysteria_credentials]) !=
 			sprintf('%J', [serverRef(predecessor.config.server), outboundPayload(predecessor.config.server), predecessor.config.dns, predecessor.config.anti_dpi, predecessor.config.hysteria_credentials]));
-		let priorPolicy = privateJson(POLICY, 65536);
+		let priorPolicy = privateJson(POLICY, LIMIT);
 		let oldConfig = predecessor != null ? predecessor.config : { global: g, corporate_rules: [] };
 		let oldPolicies = priorPolicy != null ? priorPolicy.policies : {};
 		if (priorPolicy == null) for (let rule in oldConfig.corporate_rules || []) oldPolicies[rule.id] = { route: 'proxy' };
+		let rules = applied?.corporate_rules || [], dns = retainedDns(rules, priorPolicy?.dns);
 		let seedPolicies = oldPolicies;
 		if (applied != null) {
 			let retained = {};
@@ -107,7 +107,8 @@ function applyRuntime(sh) {
 					runtime: 'pending', method: 'pending', network: 'pending' }), true, 0, true).policies;
 		}
 		let guardOwned = !transitionHeld;
-		let guardScopes = [scope(oldConfig, oldPolicies), scope(applied != null ? applied : oldConfig, seedPolicies)];
+		let guardScopes = [scope(oldConfig, oldPolicies, priorPolicy?.dns),
+			scope(applied != null ? applied : oldConfig, seedPolicies, applied != null ? dns : priorPolicy?.dns)];
 		if (guardOwned) {
 			let barrier = beginTransition(sh, guardScopes);
 			if (barrier != null) { unlink(tmp); return barrier; }
@@ -120,7 +121,7 @@ function applyRuntime(sh) {
 			else if (readfile(hy) != bridge.json && !atomicPrivate(hy, bridge.json)) error = 'bridge_write_failed';
 		}
 		if (error == null && applied != null &&
-			!atomicPrivate(SETS, declarations(applied.corporate_rules || [], seedPolicies))) error = 'corporate_boot_policy_failed';
+			!atomicPrivate(SETS, setsSnapshot(rules, seedPolicies, dns))) error = 'corporate_boot_policy_failed';
 		if (error == null && readfile(XRAY_CONF) != jsonStr && !atomicPrivate(XRAY_CONF, jsonStr))
 			error = 'config_install_failed';
 		unlink(tmp);
@@ -134,7 +135,8 @@ function applyRuntime(sh) {
 			for (let id in seedPolicies) {
 				seedPolicies[id].boot = recorded.boot; seedPolicies[id].outbound = recorded.generation;
 			}
-			if (!atomicPrivate(POLICY, sprintf('%J', { policies: seedPolicies, rules: applied.corporate_rules || [] }))) error = 'policy_snapshot_failed';
+			let now = +split(readfile('/proc/uptime'), ' ')[0];
+			if (!atomicPrivate(POLICY, sprintf('%J', policySnapshot(rules, seedPolicies, dns, null, now)))) error = 'policy_snapshot_failed';
 		}
 		if (error == null && guardOwned) error = endTransition(sh);
 

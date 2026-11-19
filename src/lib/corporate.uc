@@ -22,6 +22,38 @@ function publicIpv4(value, localAddresses) {
 	return index(localAddresses || [], value) < 0;
 }
 
+function domainName(value) {
+	if (type(value) != 'string') return null;
+	let name = lc(replace(trim(value), /\.$/, ''));
+	if (length(name) > 253) return null;
+	let labels = split(name, '.');
+	if (length(labels) < 2 || match(labels[-1], /[a-z]/) == null ||
+		match(name, /^(0x[0-9a-f]+|[0-9]+)(\.(0x[0-9a-f]+|[0-9]+))+$/) != null)
+		return null;
+	for (let label in labels)
+		if (match(label, /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/) == null) return null;
+	return name;
+}
+
+function changedDomainRules(rules, previous, id) {
+	let old = {}, changed = [];
+	for (let rule in previous || []) old[rule.id] = rule.address;
+	for (let rule in rules)
+		if ((id == null || id == rule.id) && domainName(rule.address) != null && old[rule.id] != rule.address)
+			push(changed, rule);
+	return changed;
+}
+
+function dnsErrors(rules, answers) {
+	let errors = [];
+	for (let rule in rules) {
+		let code = answers[rule.address]?.error;
+		if (code != null || answers[rule.address] == null)
+			push(errors, { id: rule.id, field: 'address', code: code || 'dns_unavailable' });
+	}
+	return errors;
+}
+
 function flag(value, fallback) {
 	if (value == null) return fallback;
 	if (value === 0 || value === '0' || value === false) return 0;
@@ -67,15 +99,20 @@ function normalRule(raw, localAddresses) {
 	let enabled = flag(raw.enabled, 0), udp = flag(raw.requires_udp, 1);
 	if (enabled == null) push(errors, { field: 'enabled', code: 'invalid_flag' });
 	if (udp == null) push(errors, { field: 'requires_udp', code: 'invalid_flag' });
-	if (!publicIpv4(raw.address, localAddresses))
-		push(errors, { field: 'address', code: 'public_ipv4_required' });
+	let address = type(raw.address) == 'string' ? trim(raw.address) : '';
+	if (!publicIpv4(address, localAddresses)) {
+		let name = domainName(address);
+		if (name != null) address = name;
+		else push(errors, { field: 'address', code: match(address, /^[0-9.]+$/) != null ?
+			'public_ipv4_required' : 'invalid_address' });
+	}
 	let port = raw.port == null ? '' : raw.port;
 	if (type(port) == 'int') port = '' + port;
 	if (type(port) != 'string' || (port != '' &&
 		(match(port, /^[0-9]{1,5}$/) == null || int(port) < 1 || int(port) > 65535)))
 		push(errors, { field: 'port', code: 'invalid_port' });
 	if (length(errors)) return { errors: errors };
-	return { rule: { id: id, name: name, address: raw.address,
+	return { rule: { id: id, name: name, address: address,
 		port: port == '' ? '' : '' + int(port), enabled: enabled, requires_udp: udp }, errors: [] };
 }
 
@@ -125,15 +162,6 @@ function normalizeRouting(candidate, localAddresses) {
 		proxy: candidate.proxy, corporate_rules: corp.rules }, errors: [] };
 }
 
-function orderedRules(rules) {
-	let out = [];
-	for (let rule in rules)
-		if (rule.port != '') push(out, rule);
-	for (let rule in rules)
-		if (rule.port == '') push(out, rule);
-	return out;
-}
-
 function matchRule(rules, address, port, protocol) {
 	if (protocol != 'tcp' && protocol != 'udp') return null;
 	let wildcard = null;
@@ -145,4 +173,60 @@ function matchRule(rules, address, port, protocol) {
 	return wildcard;
 }
 
-export { publicIpv4, normalizeRules, normalizeRouting, orderedRules, matchRule };
+// Resolve ownership once: nftables, guards, conntrack and DNS must agree.
+// Lower rank wins; the iteration order breaks ties within a rank.
+function projectRules(rules, policies, dns, now) {
+	let winners = {}, literals = {}, direct = [], directDns = {}, conflicts = {};
+	for (let rule in rules) {
+		let isIp = publicIpv4(rule.address);
+		let answer = isIp || dns == null ? null : dns[rule.address];
+		if (!isIp && (answer == null || answer.stale_until <= now)) continue;
+		let addresses = isIp ? [rule.address] : answer.addresses;
+		let explicitDirect = !rule.enabled;
+		let rank = (explicitDirect ? 0 : 2) + (isIp ? 0 : 1);
+		let policy = policies != null ? policies[rule.id] : null;
+		let route = policy != null ? policy.route : 'direct';
+		if (route != 'direct' && route != 'proxy') die('invalid_corporate_policy');
+		if (explicitDirect) route = 'direct';
+		for (let address in addresses) {
+			if (!publicIpv4(address)) die('invalid_corporate_policy_address');
+			let key = address + ':' + rule.port;
+			let entry = { id: rule.id, address: address, port: rule.port, route: route,
+				until: isIp ? null : answer.stale_until, rank: rank };
+			if (isIp && !explicitDirect) literals[key] = entry;
+			let winner = winners[key];
+			if (winner != null) {
+				conflicts[winner.id] = true;
+				conflicts[entry.id] = true;
+			}
+			if (winner == null || rank < winner.rank) winners[key] = entry;
+			if (explicitDirect && !isIp) push(direct, { key: key, name: rule.address,
+				address: address, until: entry.until });
+		}
+	}
+	for (let item in direct) {
+		let winner = winners[item.key];
+		if (winner.route != 'direct') continue;
+		let until = winner.until == null ? item.until : min(item.until, winner.until);
+		let records = directDns[item.name] ??= {};
+		let stored = records[item.address];
+		if (stored == null || stored.until < until)
+			records[item.address] = { address: item.address, until: until };
+	}
+	for (let name in directDns) directDns[name] = values(directDns[name]);
+	let fallback = {};
+	for (let key in winners) {
+		let entry = winners[key];
+		let wildcard = entry.port != '' ? winners[entry.address + ':'] : null;
+		if (wildcard != null) {
+			conflicts[wildcard.id] = true;
+			conflicts[entry.id] = true;
+		}
+		// Only an explicit direct hostname can outrank a literal VPN rule.
+		if (entry.rank == 1 && literals[key] != null) fallback[key] = literals[key];
+	}
+	return { tuples: values(winners), fallback: fallback, direct_dns: directDns, conflicts: conflicts };
+}
+
+export { publicIpv4, domainName, changedDomainRules, dnsErrors, normalizeRules, normalizeRouting,
+	matchRule, projectRules };

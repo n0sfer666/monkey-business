@@ -1,5 +1,5 @@
 // The only active-VPN observer. Probes run outside the shared mutation lock.
-import { readfile, lsdir, unlink, rmdir } from 'fs';
+import { readfile, lsdir, unlink, rmdir, lstat } from 'fs';
 import * as socket from 'socket';
 import { initial, round, sameContext } from '../lib/health.uc';
 import { healthContext } from './health-context.uc';
@@ -11,6 +11,7 @@ import { acquireSlots, releaseSlots } from './probe-slots.uc';
 import { corporateRuntime, planPolicy } from './corporate.uc';
 import { monotonic } from './routing-v2.uc';
 import { resetReturnedFlows } from './corporate-conntrack.uc';
+import { projectRules } from '../lib/corporate.uc';
 const ROOT = '/tmp/mb-runtime';
 function observer(sh, freshCursor) {
 	let corporate = corporateRuntime(sh);
@@ -50,18 +51,23 @@ function observer(sh, freshCursor) {
 		if (lock == null) return;
 		try {
 			let after = snapshot();
-			if (after != null && after.enabled && sameContext(before.context, after.context)) {
+			if (after != null && after.enabled && sameContext(before.context, after.context) &&
+				lstat(ROOT + '/corporate-transition.json') == null && lstat(ROOT + '/startup.json') == null) {
 				let next = round(previous, before.context, sample.https, sample.udp, monotonic());
 				next.partial = sample.partial; next.udp_partial = sample.udp_partial; next.reason = sample.reason;
 				let rules = before.applied.config.corporate_rules || [], old = corporate.read();
 				let planned = planPolicy(rules, old != null ? old.policies : {}, next, true, monotonic(), false);
 				let revision = fingerprint(rules);
 				if (planned.error == null) {
-					let error = corporate.install(rules, planned.policies, revision);
+					let error = corporate.install(rules, planned.policies, revision, old?.dns);
 					if (error == null) {
 						next.conntrack = privateJson(ROOT + '/conntrack.json', 4096) || { state: 'not_needed' };
 						if (next.conntrack.state == 'pending') next.conntrack = { state: 'failed', reason: 'reset_result_unknown' };
-						for (let rule in rules) if (planned.policies[rule.id].reset) reset = { rules: rules, policies: planned.policies, revision: revision };
+						for (let rule in rules) if (planned.policies[rule.id].reset) {
+							let projection = projectRules(rules, planned.policies, old?.dns, monotonic());
+							reset = { rules: projection.tuples, policies: planned.policies, revision: revision, dns: old?.dns || {} };
+							break;
+						}
 						if (reset != null) {
 							next.conntrack = { state: 'pending', boot: before.context.boot, outbound: before.context.outbound, started: monotonic() };
 							if (!atomicPrivate(ROOT + '/conntrack.json', sprintf('%J', next.conntrack))) { next.conntrack = { state: 'failed', reason: 'reset_claim_failed' }; reset = null; }
@@ -84,7 +90,9 @@ function observer(sh, freshCursor) {
 						try {
 							let current = snapshot(), installed = corporate.read();
 							if (current != null && current.enabled && sameContext(current.context, before.context) &&
-								installed != null && installed.revision == reset.revision && sprintf('%J', installed.policies) == sprintf('%J', reset.policies))
+								installed != null && installed.revision == reset.revision &&
+								sprintf('%J', installed.dns || {}) == sprintf('%J', reset.dns) &&
+								sprintf('%J', installed.policies) == sprintf('%J', reset.policies))
 								result = sh.runCapture(command);
 						} catch (e) {}
 						guard.close(); return result;

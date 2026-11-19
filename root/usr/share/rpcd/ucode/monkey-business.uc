@@ -20,7 +20,6 @@ import { outboundPayload } from '/usr/share/rpcd/ucode/lib/monkey-business/lib/o
 import { acquireMutation } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/mutation.uc';
 import { loadApplied } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/applied.uc';
 import { serverRef, resolveRef } from '/usr/share/rpcd/ucode/lib/monkey-business/lib/availability.uc';
-import { localAddresses } from '/usr/share/rpcd/ucode/lib/monkey-business/lib/local-addresses.uc';
 import * as hrouting from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/routing-v2.uc';
 import { routingRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/routing-v2.uc';
 import { privateDirectory } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/private-store.uc';
@@ -269,7 +268,7 @@ const methods = {
 	availability_settings_get: { call: function() { return availability.settingsGet(); } },
 	availability_settings_apply: { args: { expected_revision: '', targets: [] }, call: function(req) { return availability.settingsApply(req.args); } },
 	routing_get: { call: function() { return hrouting.routingGet(buildCtx()); } },
-	routing_validate: { args: { candidate: {} }, call: function(req) { return hrouting.routingValidate({ localAddresses: function() { let fib = readfile('/proc/net/fib_trie'); if (fib == null) die('interface_query_failed'); return localAddresses(fib); } }, req.args); } },
+	routing_validate: { args: { candidate: {}, rule_id: '' }, call: function(req) { return hrouting.routingValidate(buildCtx(), req.args); } },
 	routing_apply: { args: { expected_revision: '', request_id: '', candidate: {} }, call: function(req) { return hrouting.routingApply(buildCtx(), req.args); } },
 	status:               { call: function() { return hstatus.status(buildCtx()); } },
 	servers_list:         { call: function() { return hstatus.serversList(buildCtx()); } },

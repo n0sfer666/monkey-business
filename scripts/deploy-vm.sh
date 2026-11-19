@@ -70,7 +70,9 @@ chmod 755 "$stage/etc/init.d/monkey-business-observer"
 chmod 600 "$stage/etc/config/monkey-business"
 
 # Shared guard/reconciliation helpers. Installation remains an explicitly invoked action.
-for helper in diagnostic-guard.sh engine-run.sh guard-setup.uc reconcile.uc private.sh private-state.uc runtime-option.uc startup-ready.uc stopped.uc availability-daemon.uc observer-daemon.uc recovery-daemon.uc recovery-action.uc health-round.uc leak-round.uc exit-one.uc job-engine.sh job-node.uc https-one.uc; do
+for helper in diagnostic-guard.sh engine-run.sh guard-setup.uc reconcile.uc private.sh private-state.uc runtime-option.uc \
+	startup-ready.uc stopped.uc availability-daemon.uc observer-daemon.uc recovery-daemon.uc recovery-action.uc \
+	corporate-dns-daemon.uc corporate-refresh-daemon.uc health-round.uc leak-round.uc exit-one.uc job-engine.sh job-node.uc https-one.uc; do
 	cpf "root/usr/share/monkey-business/$helper" "$stage/usr/share/monkey-business/$helper"
 done
 chmod 755 "$stage/usr/share/monkey-business/diagnostic-guard.sh" "$stage/usr/share/monkey-business/engine-run.sh" "$stage/usr/share/monkey-business/job-engine.sh"
@@ -274,7 +276,7 @@ $SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_RESPAWN='$
 	# молча отдать роутер без xray/tproxy хуже, чем не задеплоить вовсе. curl тоже REQUIRED:
 	# probes.sh/watchdog/failover и socks-фолбэк fetch.sh умеют ТОЛЬКО его — без curl пробы
 	# всегда падают и watchdog зациклится на reconnect/failover.
-	REQUIRED="ucode-mod-uci ucode-mod-fs rpcd-mod-ucode xray-core kmod-nft-tproxy kmod-nft-socket ucode-mod-socket coreutils-timeout conntrack curl flock"
+	REQUIRED="ucode-mod-uci ucode-mod-fs rpcd-mod-ucode xray-core kmod-nft-tproxy kmod-nft-socket ucode-mod-socket coreutils-timeout conntrack curl flock bind-dig"
 
 	if command -v apk >/dev/null 2>&1; then PM=apk
 	elif command -v opkg >/dev/null 2>&1; then PM=opkg

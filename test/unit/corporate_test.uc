@@ -1,5 +1,5 @@
 import { test, assert, assertEq, run } from '../harness.uc';
-import { publicIpv4, normalizeRules, normalizeRouting, orderedRules, matchRule } from '../../src/lib/corporate.uc';
+import { publicIpv4, normalizeRules, normalizeRouting, matchRule, projectRules } from '../../src/lib/corporate.uc';
 
 function rule(id, port) {
 	return { id: id, name: '  Туннель  ', address: '8.8.4.4', port: port, enabled: 1 };
@@ -63,10 +63,39 @@ test('canonical duplicate pair forbidden regardless of flags; IDs stable and uni
 	assertEq(normalizeRules(many).errors[0].code, 'invalid_count');
 });
 
+test('canonical full names coexist with IP rules without accepting URLs or alternate IP notation', function() {
+	let raw = { ...rule('rdp', '3389'), address: '  RDP.Example.COM. ' };
+	let result = normalizeRules([raw]);
+	assertEq(result.errors, []);
+	assertEq(result.rules[0].address, 'rdp.example.com');
+	let duplicate = { ...raw, id: 'second', address: 'rdp.example.com' };
+	assertEq(normalizeRules([raw, duplicate]).errors[0].code, 'duplicate_pair');
+	for (let address in ['https://rdp.example.com', '*.example.com', 'rdp.example.com:3389', 'server',
+		'bad_label.example.com', 'rdp.example.com..', '8.8.8.8/32', '::1', '0x10.0x0.0x0.0x1'])
+		assertEq(normalizeRules([{ ...raw, address }]).errors[0].field, 'address');
+});
+
+test('same tuple direct wins and DNS never advertises a tuple past its winning expiry', function() {
+	let literal = { ...rule('literal', '3389'), enabled: 1 };
+	let a = { ...rule('a', '3389'), address: 'a.example.com', enabled: 0 };
+	let b = { ...a, id: 'b', address: 'b.example.com' };
+	let dns = {
+		'a.example.com': { addresses: ['8.8.4.4'], stale_until: 15 },
+		'b.example.com': { addresses: ['8.8.4.4', '9.9.9.9'], stale_until: 20 },
+	};
+	let policies = { literal: { route: 'proxy' } };
+	let projected = projectRules([literal, a, b], policies, dns, 10);
+	assertEq(matchRule(projected.tuples, '8.8.4.4', 3389, 'tcp').id, 'a');
+	assertEq(projected.direct_dns['b.example.com'], [{ address: '8.8.4.4', until: 15 }, { address: '9.9.9.9', until: 20 }]);
+	assertEq(projected.conflicts, { literal: true, a: true, b: true });
+	projected = projectRules([literal, a, b], policies, dns, 15);
+	assertEq(matchRule(projected.tuples, '8.8.4.4', 3389, 'udp').id, 'b');
+	assertEq(projected.direct_dns['a.example.com'], null);
+});
+
 test('exact rule is terminal before wildcard for both TCP and UDP', function() {
 	let wild = rule('wild', ''), exact = rule('exact', '53'); exact.enabled = 0;
 	for (let rules in [[wild, exact], [exact, wild]]) {
-		assertEq(orderedRules(rules)[0].id, 'exact');
 		for (let protocol in ['tcp', 'udp']) {
 			assertEq(matchRule(rules, '8.8.4.4', 53, protocol).id, 'exact');
 			assertEq(matchRule(rules, '8.8.4.4', 443, protocol).id, 'wild');
@@ -74,6 +103,7 @@ test('exact rule is terminal before wildcard for both TCP and UDP', function() {
 		assertEq(matchRule(rules, '8.8.4.4', 53, 'icmp'), null);
 		assertEq(matchRule(rules, '8.8.4.5', 53, 'tcp'), null);
 	}
+	assertEq(projectRules([wild, exact], {}, {}, 0).conflicts, { wild: true, exact: true });
 });
 
 test('routing candidate rejects foreign fields, types and size', function() {

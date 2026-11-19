@@ -14,5 +14,5 @@ let query = '\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00' + '\x07fixture\x0
 dns.send(query);
 if (!length(socket.poll(2000, [dns, socket.POLLIN]))) die('LAN DNS timeout');
 let response = dns.recv(4096); dns.close();
-if (substr(response, 0, 2) != '\x12\x34' || substr(response, -4) != '\xc0\x00\x02\x2a') die('wrong LAN DNS response');
+if (substr(response, 0, 2) != '\x12\x34' || substr(response, -4) != chr(0xc0) + '\x00\x02\x2a') die('wrong LAN DNS response');
 print('PASS: real LAN DNS redirect and Xray DNS inbound coexist with diagnostic guard\n');

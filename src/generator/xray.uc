@@ -9,7 +9,8 @@
 // склейка в конфиг и порядок, в котором секции влияют друг на друга.
 
 import { isTrue } from "../lib/val.uc";
-import { buildDiagnosticInbound, buildInbound, buildSocksTestInbound, buildDnsInbound, DNS_INBOUND_PORT } from "./inbounds.uc";
+import { normalizeRules, domainName } from "../lib/corporate.uc";
+import { buildDiagnosticInbound, buildInbound, buildCorporateInbound, buildSocksTestInbound, buildDnsInbound, DNS_INBOUND_PORT } from "./inbounds.uc";
 import { buildProxyOutbound } from "./outbounds.uc";
 import { buildRouting } from "./routing.uc";
 import { buildDns } from "./dns.uc";
@@ -22,8 +23,11 @@ function generate(config) {
 
 	let anti = config.anti_dpi || {};
 	let opts = { xhttpPadding: anti.xhttp_padding, socksCredentials: config.hysteria_credentials };
+	let checked = normalizeRules(config.corporate_rules || [], config.local_addresses);
+	if (length(checked.errors)) die("invalid corporate rules");
 
 	let inbounds = [buildInbound(g)];
+	if (length(checked.rules)) push(inbounds, buildCorporateInbound(g));
 	if (isTrue(config.test_socks))
 		push(inbounds, buildSocksTestInbound());
 
@@ -34,13 +38,20 @@ function generate(config) {
 	];
 
 	let routing = buildRouting(g, config.dns != null ? (config.dns.direct_dns || "77.88.8.8") : null,
-		config.corporate_rules, config.local_addresses);
+		length(checked.rules));
 
 	// прозрачный DNS: dns-инбаунд -> dns-аутбаунд (резолв через dns-модуль со сплитом).
 	// правило dns-in ставится ПЕРВЫМ, чтобы DNS всегда уходил в dns-out (а не под общие правила).
 	if (isTrue(config.dns_transparent)) {
 		push(inbounds, buildDnsInbound(config.dns_port || DNS_INBOUND_PORT, config.dns || {}));
-		push(outbounds, { tag: "dns-out", protocol: "dns", settings: {} });
+		let names = {};
+		for (let rule in checked.rules)
+			if (!rule.enabled && domainName(rule.address) != null) names["full:" + rule.address] = true;
+		let domains = keys(names), settings = {};
+		if (length(domains))
+			settings = { address: "127.0.0.1", port: 15353,
+				rules: [{ action: "direct", qType: "1,28", domain: domains }] };
+		push(outbounds, { tag: "dns-out", protocol: "dns", settings: settings });
 		unshift(routing.rules, { type: "field", inboundTag: ["dns-in"], outboundTag: "dns-out" });
 	}
 
