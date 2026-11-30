@@ -117,6 +117,17 @@ return baseclass.extend({
           layout: 'wide',
         },
         {
+          opt: 'direct_dns_backup',
+          kind: 'text',
+          def: '',
+          label: _('Direct DNS backup'),
+          hint: _(
+            'Optional IPv4 resolver (UDP port 53) for direct DNS queries if the primary returns no IP address. Unlike Backup DoH, it does not use the VPN. Leave blank to keep the existing DNS behavior.',
+          ),
+          mono: true,
+          layout: 'wide',
+        },
+        {
           opt: 'doh_url',
           kind: 'text',
           def: 'https://1.1.1.1/dns-query',

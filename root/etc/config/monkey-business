@@ -21,6 +21,8 @@ config subscription 'subscription'
 config dns 'dns'
 	option mode 'split'
 	option direct_dns '77.88.8.8'
+	# Set only to a second IPv4 resolver that serves the same private DNS zones.
+	option direct_dns_backup ''
 	option doh_url 'https://1.1.1.1/dns-query'
 	option doh_backup '0'
 

@@ -40,7 +40,7 @@ import { serverConnect } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/co
 import { switchErrorCode, switchResponse } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/switch-errors.uc';
 import { incidentRpc } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/incident-emit.uc';
 import { xrayVersion } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/xray-version.uc';
-import { validateDohBackup } from '/usr/share/rpcd/ucode/lib/monkey-business/generator/doh-backup.uc';
+import { validateDnsProfile } from '/usr/share/rpcd/ucode/lib/monkey-business/generator/direct-dns.uc';
 import { routingCheck, setRouting } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/routing.uc';
 import * as sh from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/shell.uc';
 import { CONFIG, XRAY_CONF } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/paths.uc';
@@ -305,8 +305,10 @@ const methods = {
 	parse_uri:            { args: { uri: '', section: '' }, call: function(req) { return huri.parseServerUri(buildCtx(), req.args); } },
 	server_link:          { args: { section: '' }, call: function(req) { return huri.serverLink(buildCtx(), req.args); } },
 	server_connect:       { args: { id: '', server_ref: {} }, call: function(req) { return observedRpc('server_connect', serverConnect, req.args, true); } },
-	dns_validate:         { args: { doh_backup: '', doh_url: '' }, call: function(req) {
-		let error = validateDohBackup(req.args, () => xrayVersion(sh));
+	dns_validate:         { args: { doh_backup: '', doh_url: '', direct_dns: '', direct_dns_backup: '', tproxy_port: '' }, call: function(req) {
+		let ctx = buildCtx(), g = ctx.getGlobal();
+		let error = validateDnsProfile(req.args, ctx.xrayVersion, ctx.localAddresses(true),
+			{ ...g, tproxy_port: req.args.tproxy_port || g.tproxy_port });
 		return error == null ? { ok: true } : { error };
 	} },
 	config_apply:         { args: { deadline: 0 }, call: function(req) { return h.configApply(buildCtx(), req.args); } },

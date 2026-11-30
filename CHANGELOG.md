@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Add an opt-in Direct DNS backup and keep scoped direct DNS running during VPN recovery and automatic stops.
 - Allow exact DNS names in Corporate tunnels and refresh their IPv4 routes automatically.
 - Add an explicit Direct, bypass VPN mode for RDP and other destination-specific exceptions.
 - Keep the editor open with actionable errors until Done successfully updates the routing draft.

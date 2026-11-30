@@ -6,37 +6,43 @@ function dohBackupEnabled(dns) {
 	return dns != null && isTrue(dns.doh_backup);
 }
 
-function validMainDoh(url) {
+function parseDoh(url) {
 	if (type(url) != 'string' || index(url, '#') >= 0 ||
-		index(replace(url, /%[0-9a-f]{2}/ig, ''), '%') >= 0) return false;
+		index(replace(url, /%[0-9a-f]{2}/ig, ''), '%') >= 0) return null;
 	for (let i = 0; i < length(url); i++) {
 		let byte = ord(url, i);
-		if (byte <= 32 || byte == 92 || byte == 127) return false;
+		if (byte <= 32 || byte == 92 || byte == 127) return null;
 	}
 
 	let parts = match(url, /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:([0-9]{1,5}))?([\/?].*)?$/i);
 	if (parts == null || (parts[3] != null && (int(parts[3], 10) < 1 || int(parts[3], 10) > 65535)))
-		return false;
-	let host = lc(parts[1]);
+		return null;
+	let host = lc(parts[1]), port = parts[3] == null ? 443 : int(parts[3], 10);
 	if (substr(host, 0, 1) == '[') {
 		let bytes = iptoarr(substr(host, 1, length(host) - 2));
-		if (length(bytes) != 16) return false;
-		let address = arrtoip(bytes);
-		if (substr(address, 0, 7) == '::ffff:' && bytes[12] == 8 && bytes[13] == 8 &&
-			bytes[14] == bytes[15] && (bytes[14] == 8 || bytes[14] == 4)) return false;
-		return address != '2001:4860:4860::8888' && address != '2001:4860:4860::8844';
+		return length(bytes) == 16 ? { host: arrtoip(bytes), port } : null;
 	}
-	if (substr(host, -1) == '.') host = substr(host, 0, -1);
-	if (host == 'dns.google' || host == '8.8.8.8' || host == '8.8.4.4' || length(host) > 253)
-		return false;
-	let labels = split(host, '.');
+	let name = replace(host, /\.$/, '');
+	if (length(name) > 253) return null;
+	let labels = split(name, '.');
 	// Only accept standard dotted decimal for numeric hosts, never alternate IP spellings.
 	if (match(labels[-1], /^(0x[0-9a-f]*|[0-9]+)$/) != null)
-		return length(iptoarr(host)) == 4;
+		return length(iptoarr(name)) == 4 ? { host, port } : null;
 	for (let label in labels)
 		if (length(label) > 63 || match(label, /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) == null)
-			return false;
-	return true;
+			return null;
+	return { host, port };
+}
+
+function validMainDoh(url) {
+	let endpoint = parseDoh(url);
+	if (endpoint == null) return false;
+	let host = replace(endpoint.host, /\.$/, '');
+	if (host == 'dns.google' || host == '8.8.8.8' || host == '8.8.4.4' ||
+		host == '2001:4860:4860::8888' || host == '2001:4860:4860::8844') return false;
+	let bytes = iptoarr(host);
+	return !(length(bytes) == 16 && substr(host, 0, 7) == '::ffff:' && bytes[12] == 8 && bytes[13] == 8 &&
+		bytes[14] == bytes[15] && (bytes[14] == 8 || bytes[14] == 4));
 }
 
 function supportsDohBackup(version) {
@@ -55,4 +61,4 @@ function validateDohBackup(dns, readXrayVersion) {
 	return null;
 }
 
-export { DEFAULT_DOH, dohBackupEnabled, validMainDoh, validateDohBackup };
+export { DEFAULT_DOH, dohBackupEnabled, parseDoh, supportsDohBackup, validMainDoh, validateDohBackup };

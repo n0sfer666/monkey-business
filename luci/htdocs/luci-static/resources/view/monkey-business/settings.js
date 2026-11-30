@@ -14,20 +14,42 @@
 
 style.add('set-view', style.MOBILE + '{.mb.mb-set .mb-vbar-acts .mb-btn-primary{padding-left:0;padding-right:0}}');
 
-function dohWarning(res) {
-  if (res && res.error === 'invalid_doh_backup_url') return schema.backupUrlError();
-  if (res && res.error === 'doh_backup_xray_unsupported') return _('Backup DoH requires Xray 26.10.31 or newer.');
+function dnsWarning(res) {
+  switch (res && res.error) {
+    case 'invalid_doh_backup_url':
+      return schema.backupUrlError();
+    case 'doh_backup_xray_unsupported':
+      return _('Backup DoH requires Xray 26.10.31 or newer.');
+    case 'invalid_direct_dns_backup':
+      return _(
+        'Direct DNS and its backup must be different IPv4 resolver addresses, neither belonging to this router.',
+      );
+    case 'direct_dns_backup_xray_unsupported':
+      return _('Direct DNS backup requires Xray 26.10.31 or newer.');
+    case 'invalid_direct_dns_backup_doh_url':
+      return _('Direct DNS backup requires a valid HTTPS DoH URL.');
+    case 'direct_dns_port_conflict':
+      return _('A port required by Direct DNS backup is already in use.');
+  }
 
   return null;
 }
 
+function dnsDraft() {
+  return [
+    ...['doh_backup', 'doh_url', 'direct_dns', 'direct_dns_backup'].map(function (opt) {
+      return store.get('dns', opt) ?? '';
+    }),
+    String(store.get('global', 'tproxy_port') || 12345),
+  ];
+}
+
 async function validateDns() {
-  var backup = store.get('dns', 'doh_backup') ?? '';
-  var url = store.get('dns', 'doh_url') ?? '';
-  var res = await api.dnsValidate(backup, url).catch(function () {
+  var draft = dnsDraft();
+  var res = await api.dnsValidate.apply(api, draft).catch(function () {
     return null;
   });
-  var warning = dohWarning(res);
+  var warning = dnsWarning(res);
 
   if (warning) {
     notice.show(warning, 'warning');
@@ -39,8 +61,9 @@ async function validateDns() {
     !res ||
     res.ok !== true ||
     res.error ||
-    backup !== (store.get('dns', 'doh_backup') ?? '') ||
-    url !== (store.get('dns', 'doh_url') ?? '')
+    dnsDraft().some(function (value, i) {
+      return value !== draft[i];
+    })
   ) {
     notice.show(_('Could not validate DNS settings. Try again.'), 'warning');
 
@@ -51,7 +74,7 @@ async function validateDns() {
 }
 
 function report(res) {
-  var warning = dohWarning(res);
+  var warning = dnsWarning(res);
 
   if (warning) return notice.show(warning, 'warning');
   if (res && res.error) return notice.show(_('Apply failed: ') + res.error, 'warning');

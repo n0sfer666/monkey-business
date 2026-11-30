@@ -13,8 +13,71 @@ import { normalizeRules, domainName } from "../lib/corporate.uc";
 import { buildDiagnosticInbound, buildInbound, buildCorporateInbound, buildSocksTestInbound, buildDnsInbound, DNS_INBOUND_PORT } from "./inbounds.uc";
 import { buildProxyOutbound } from "./outbounds.uc";
 import { buildRouting } from "./routing.uc";
-import { buildDns, DOH_PRIMARY_TAG, DOH_BACKUP_TAG } from "./dns.uc";
-import { dohBackupEnabled } from "./doh-backup.uc";
+import { buildDns, DOH_PRIMARY_TAG, DOH_BACKUP_TAG, DIRECT_PRIMARY_TAG, DIRECT_RESERVE_TAG } from "./dns.uc";
+import { dohBackupEnabled, parseDoh } from "./doh-backup.uc";
+import { DIRECT_DNS_PORT, DIRECT_DNS_RELAY, DIRECT_DNS_DEFAULT, directDnsEnabled } from "./direct-dns.uc";
+
+function field(match, outboundTag) { return { type: "field", ...match, outboundTag }; }
+
+function corporateRules(config) {
+	let checked = normalizeRules(config.corporate_rules || [], config.local_addresses);
+	if (length(checked.errors)) die("invalid corporate rules");
+	return checked.rules;
+}
+
+function dnsOutbound(rules) {
+	let names = {};
+	for (let rule in rules)
+		if (!rule.enabled && domainName(rule.address) != null) names["full:" + rule.address] = true;
+	let domains = keys(names), settings = {};
+	if (length(domains))
+		settings = { address: "127.0.0.1", port: 15353,
+			rules: [{ action: "direct", qType: "1,28", domain: domains }] };
+	return { tag: "dns-out", protocol: "dns", settings };
+}
+
+function directUpstreams(servers) {
+	return filter(servers, server => type(server) == "object" && (server.tag == DIRECT_PRIMARY_TAG || server.tag == DIRECT_RESERVE_TAG));
+}
+
+function directServerRule(server) {
+	return field({ inboundTag: [server.tag], ip: [server.address], port: "53", network: "udp" }, "direct");
+}
+
+function dohRelays(servers) {
+	let relays = [];
+	for (let server in servers) {
+		let slot = index([DOH_PRIMARY_TAG, DOH_BACKUP_TAG], server.tag);
+		if (slot < 0) continue;
+		let endpoint = parseDoh(server.address);
+		if (endpoint == null) die("invalid_direct_dns_backup_doh_url");
+		push(relays, { ...endpoint, tag: server.tag, portLocal: DIRECT_DNS_RELAY[slot] });
+	}
+	return relays;
+}
+
+function generateDirectDns(config) {
+	if (!isTrue(config.dns_transparent) || !directDnsEnabled(config.dns)) return null;
+	let g = config.global || {}, dns = buildDns(config.dns, g.local_region || "ru", g.ipv6_block,
+		config.server, dohBackupEnabled(config.dns));
+	let outbounds = [
+		{ tag: "block", protocol: "blackhole", settings: {} },
+		{ tag: "direct", protocol: "freedom", settings: {} },
+		dnsOutbound(corporateRules(config))
+	];
+	let rules = [field({ inboundTag: ["dns-in"] }, "dns-out"), ...map(directUpstreams(dns.servers), directServerRule)];
+	for (let relay in dohRelays(dns.servers)) {
+		let tag = "relay-" + relay.tag;
+		push(outbounds, { tag, protocol: "freedom", settings: {
+			redirect: "127.0.0.1:" + relay.portLocal,
+			finalRules: [{ action: "allow", ip: ["127.0.0.1/32"] }]
+		} });
+		// Xray supplies this tag for the built-in DoH client, not for packets from LAN.
+		push(rules, field({ inboundTag: [relay.tag], network: "tcp", port: "" + relay.port }, tag));
+	}
+	return { log: { loglevel: "warning" }, inbounds: [buildDnsInbound(DIRECT_DNS_PORT, config.dns)],
+		outbounds, dns, routing: { rules } };
+}
 
 function generate(config) {
 	let g = config.global || {};
@@ -24,11 +87,10 @@ function generate(config) {
 
 	let anti = config.anti_dpi || {};
 	let opts = { xhttpPadding: anti.xhttp_padding, socksCredentials: config.hysteria_credentials };
-	let checked = normalizeRules(config.corporate_rules || [], config.local_addresses);
-	if (length(checked.errors)) die("invalid corporate rules");
+	let corporate = corporateRules(config);
 
 	let inbounds = [buildInbound(g)];
-	if (length(checked.rules)) push(inbounds, buildCorporateInbound(g));
+	if (length(corporate)) push(inbounds, buildCorporateInbound(g));
 	if (isTrue(config.test_socks))
 		push(inbounds, buildSocksTestInbound());
 
@@ -38,23 +100,27 @@ function generate(config) {
 		{ tag: "block", protocol: "blackhole", settings: {} },
 	];
 
-	let backup = dohBackupEnabled(config.dns);
-	let routing = buildRouting(g, config.dns != null ? (config.dns.direct_dns || "77.88.8.8") : null,
-		length(checked.rules), backup ? [DOH_PRIMARY_TAG, DOH_BACKUP_TAG] : null);
+	let backup = dohBackupEnabled(config.dns), isolated = directDnsEnabled(config.dns);
+	let dns = config.dns == null ? null : buildDns(config.dns, g.local_region || "ru", g.ipv6_block, s, backup);
+	let routing = buildRouting(g, config.dns != null ? (config.dns.direct_dns || DIRECT_DNS_DEFAULT) : null,
+		length(corporate), backup || isolated ? [DOH_PRIMARY_TAG, DOH_BACKUP_TAG] : null);
+	if (isolated) {
+		unshift(routing.rules, ...map(directUpstreams(dns.servers), directServerRule));
+		if (isTrue(config.dns_transparent))
+			for (let relay in dohRelays(dns.servers)) {
+				let tag = "relay-" + relay.tag;
+				push(inbounds, { tag, listen: "127.0.0.1", port: relay.portLocal, protocol: "dokodemo-door",
+					settings: { address: relay.host, port: relay.port, network: "tcp" } });
+				unshift(routing.rules, field({ inboundTag: [tag] }, "proxy"));
+			}
+	}
 
 	// прозрачный DNS: dns-инбаунд -> dns-аутбаунд (резолв через dns-модуль со сплитом).
 	// правило dns-in ставится ПЕРВЫМ, чтобы DNS всегда уходил в dns-out (а не под общие правила).
-	if (isTrue(config.dns_transparent)) {
+	if (isTrue(config.dns_transparent) && !isolated) {
 		push(inbounds, buildDnsInbound(config.dns_port || DNS_INBOUND_PORT, config.dns || {}));
-		let names = {};
-		for (let rule in checked.rules)
-			if (!rule.enabled && domainName(rule.address) != null) names["full:" + rule.address] = true;
-		let domains = keys(names), settings = {};
-		if (length(domains))
-			settings = { address: "127.0.0.1", port: 15353,
-				rules: [{ action: "direct", qType: "1,28", domain: domains }] };
-		push(outbounds, { tag: "dns-out", protocol: "dns", settings: settings });
-		unshift(routing.rules, { type: "field", inboundTag: ["dns-in"], outboundTag: "dns-out" });
+		push(outbounds, dnsOutbound(corporate));
+		unshift(routing.rules, field({ inboundTag: ["dns-in"] }, "dns-out"));
 	}
 
 	if (config.health != null) {
@@ -68,8 +134,7 @@ function generate(config) {
 		routing: routing,
 	};
 
-	if (config.dns != null)
-		out.dns = buildDns(config.dns, g.local_region || "ru", g.ipv6_block, s, backup);
+	if (dns != null) out.dns = dns;
 
 	return out;
 }
@@ -86,6 +151,7 @@ function generateProbe(config) {
 	let dns = config.dns || {};
 	let region = g.local_region || "ru";
 	let directDns = dns.direct_dns || "77.88.8.8";
+	let dnsConfig = buildDns(dns, region, g.ipv6_block, s);
 	return {
 		log: { loglevel: "warning" },
 		inbounds: [{
@@ -101,9 +167,10 @@ function generateProbe(config) {
 		routing: { domainStrategy: "IPIfNonMatch", rules: [
 			// Inbound identity takes precedence over every destination exception.
 			{ type: "field", inboundTag: ["probe"], outboundTag: "proxy" },
+			...map(directUpstreams(dnsConfig.servers), directServerRule),
 			{ type: "field", ip: [directDns], outboundTag: "direct" },
 		] },
-		dns: buildDns(dns, region, g.ipv6_block, s),
+		dns: dnsConfig
 	};
 }
 
@@ -140,4 +207,4 @@ function generateDiagnostics(config) {
 		dns: { queryStrategy: "UseIPv4", servers: [{ address: resolver, domains: domains }] } };
 }
 
-export { generate, generateJson, generateProbe, generateDiagnostics };
+export { generate, generateJson, generateDirectDns, generateProbe, generateDiagnostics };

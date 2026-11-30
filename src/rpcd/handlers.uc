@@ -31,7 +31,7 @@ import { applyRouting } from "../lib/routing-transaction.uc";
 import { isTrue } from "../lib/val.uc";
 import { validateRules } from "../lib/rules.uc";
 import { generateJson } from "../generator/xray.uc";
-import { validateDohBackup } from "../generator/doh-backup.uc";
+import { validateDnsProfile } from "../generator/direct-dns.uc";
 import { selectWorking, listedServers } from "./select.uc";
 import { directBypass } from "../lib/bypass.uc";
 import { isHysteria } from "../generator/hysteria.uc";
@@ -76,7 +76,7 @@ function noServers(ctx, hint) {
 }
 
 function configApply(ctx, args) {
-	let dnsError = validateDohBackup(ctx.getDns(), ctx.xrayVersion);
+	let dnsError = validateDnsProfile(ctx.getDns(), ctx.xrayVersion, ctx.localAddresses?.(true), ctx.getGlobal());
 	if (dnsError != null) return { error: dnsError };
 	if (!isTrue(ctx.getGlobal().enabled))
 		return { ok: true, skipped: "disabled" };
@@ -119,7 +119,7 @@ function serviceToggle(ctx, args) {
 		if (ctx.stopService() === false) return { enabled: false, error: 'stop_failed' };
 		return { enabled: false };
 	});
-	let dnsError = validateDohBackup(ctx.getDns(), ctx.xrayVersion);
+	let dnsError = validateDnsProfile(ctx.getDns(), ctx.xrayVersion, ctx.localAddresses?.(true), ctx.getGlobal());
 	if (dnsError != null) return { error: dnsError, enabled: isTrue(ctx.getGlobal().enabled) };
 	let fence = ctx.runtimeFence != null ? ctx.runtimeFence() : null;
 	let sel = selectWorking({ ...ctx, setSelected: function() {} }, ctx.defaultDeadline ? ctx.defaultDeadline() - ctx.applyBudget() : 0);
@@ -223,7 +223,7 @@ function subscriptionSelect(ctx, args) {
 		clearManualAutoswitch(ctx);
 		return { ok: true, active_sub: want, unchanged: true };
 	}
-	let dnsError = validateDohBackup(ctx.getDns(), ctx.xrayVersion);
+	let dnsError = validateDnsProfile(ctx.getDns(), ctx.xrayVersion, ctx.localAddresses?.(true), ctx.getGlobal());
 	if (dnsError != null) return { error: dnsError };
 	let res;
 	try {

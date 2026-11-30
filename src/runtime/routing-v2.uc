@@ -20,10 +20,10 @@ function monotonic() { return +split(readfile('/proc/uptime') || '0', ' ')[0]; }
 function routingRuntime(sh, freshCursor, app, running) {
 	let lock = null;
 	let corporate = corporateRuntime(sh);
-	function localAddresses() {
+	function localAddresses(includeBroadcast) {
 		let fib = readfile('/proc/net/fib_trie');
 		if (fib == null) die('interface_query_failed');
-		return parseAddresses(fib);
+		return parseAddresses(fib, includeBroadcast);
 	}
 	function stored() { return readRouting(freshCursor()); }
 	function validate(rules, previous, addresses, id) {
@@ -113,7 +113,7 @@ function routingRuntime(sh, freshCursor, app, running) {
 		if (barrier != null) return barrier;
 		if (!atomicPrivate(SETS, setsSnapshot(prepared.candidate.corporate_rules, planned.policies, planned.dns)))
 			return 'policy_write_failed';
-		return app.applyConfig(readfile(prepared.prefix + '.json'), false, null, prepared.candidate, { json: isHysteria(prepared.config.server) ? hysteriaConfigJson(prepared.config.server, { credentials: prepared.config.hysteria_credentials }) : null }, prepared.config.global, true);
+		return app.applyConfig(readfile(prepared.prefix + '.json'), false, null, prepared.candidate, { json: isHysteria(prepared.config.server) ? hysteriaConfigJson(prepared.config.server, { credentials: prepared.config.hysteria_credentials }) : null }, prepared.config, true);
 	}
 	function restore(before) {
 		if (before.enabled && before.outbound != null) {
@@ -127,7 +127,7 @@ function routingRuntime(sh, freshCursor, app, running) {
 		if (before.enabled && before.outbound != null) {
 			if (!atomicPrivate(SETS, setsSnapshot(before.candidate.corporate_rules, before.policies, before.policy?.dns)))
 				err = 'restore_policy_failed';
-			let runtime = app.applyConfig(generateJson(before.outbound.config), false, null, before.candidate, { json: isHysteria(before.outbound.config.server) ? hysteriaConfigJson(before.outbound.config.server, { credentials: before.outbound.config.hysteria_credentials }) : null }, before.outbound.config.global, true);
+			let runtime = app.applyConfig(generateJson(before.outbound.config), false, null, before.candidate, { json: isHysteria(before.outbound.config.server) ? hysteriaConfigJson(before.outbound.config.server, { credentials: before.outbound.config.hysteria_credentials }) : null }, before.outbound.config, true);
 			if (runtime != null) err = runtime;
 			if (!storeApplied(before.outbound.config, before.generation)) err = 'restore_snapshot_failed';
 		}

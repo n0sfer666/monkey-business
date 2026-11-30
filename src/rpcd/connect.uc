@@ -5,7 +5,7 @@ import { isHysteria } from "../generator/hysteria.uc";
 import { candidates, selectWorking } from "./select.uc";
 import { generateJson } from "../generator/xray.uc";
 import { prepareHysteria } from "./hysteria.uc";
-import { validateDohBackup } from "../generator/doh-backup.uc";
+import { validateDnsProfile } from "../generator/direct-dns.uc";
 import { configApply, genConfig } from "./handlers.uc";
 
 function findIndex(servers, id, ref) {
@@ -66,7 +66,7 @@ function connectAtomic(ctx, args) {
 		getGlobal: function() { return { ...ctx.getGlobal(), active_sub: desiredSub }; }, setSelected: function() {} };
 	let selection = null;
 	if (isTrue(ctx.getGlobal().enabled)) {
-		error = validateDohBackup(ctx.getDns(), ctx.xrayVersion);
+		error = validateDnsProfile(ctx.getDns(), ctx.xrayVersion, ctx.localAddresses?.(true), ctx.getGlobal());
 		if (error != null) return { error: error };
 		selection = selectWorking(proposed, ctx.defaultDeadline ? ctx.defaultDeadline() - ctx.applyBudget() : ctx.now() + 45);
 		if (selection == null) return { error: 'no_working_server', error_code: 'no_usable_servers' };

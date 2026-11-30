@@ -83,6 +83,21 @@ SDK feed integration remains future work (see `scripts/package.sh`).
 3. **Dashboard** — *Install / update hysteria* — only if your list contains hysteria2 servers.
 4. **Dashboard** — *Turn on*. *Check exit IP* confirms traffic leaves through the tunnel.
 
+### Optional Direct DNS backup
+
+In **Settings → DNS**, set **Direct DNS backup** to opt in (Xray 26.10.31 or newer).
+Use different literal IPv4 DNS servers on port 53 for the primary and backup. Both
+must answer the same private zones if you use them. Leaving the backup blank keeps
+the existing DNS behavior.
+
+In Split mode the backup serves only the existing direct DNS scope, including
+private domains; in All over DoH mode it serves only the VPN server's exact
+bootstrap hostname. The backup is tried after the primary returns no address or
+hits its 800 ms timeout. Tunnel-only names never use these resolvers. The independent
+resolver stays up during VPN restarts and automatic stops. If it cannot start at
+boot, only intercepted DNS is blocked until recovery or **Turn off**. Explicitly
+turning off the VPN removes DNS interception. Other VPN failover rules stay unchanged.
+
 ---
 
 ## Development

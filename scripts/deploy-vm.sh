@@ -97,6 +97,8 @@ cp -R src/. "$stage/usr/share/rpcd/ucode/lib/monkey-business/"
 cpf root/etc/config/monkey-business "$stage/etc/config/monkey-business"
 cpf root/etc/init.d/monkey-business "$stage/etc/init.d/monkey-business"
 chmod 755 "$stage/etc/init.d/monkey-business"
+cpf root/etc/init.d/monkey-business-dns "$stage/etc/init.d/monkey-business-dns"
+chmod 755 "$stage/etc/init.d/monkey-business-dns"
 cpf root/etc/init.d/monkey-business-observer "$stage/etc/init.d/monkey-business-observer"
 chmod 755 "$stage/etc/init.d/monkey-business-observer"
 chmod 600 "$stage/etc/config/monkey-business"
@@ -367,7 +369,7 @@ $SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_DEVICE_ACT
 	# наши собственные пути — рекурсивно
 	for d in /usr/share/rpcd/ucode/monkey-business.uc /usr/share/rpcd/ucode/lib/monkey-business \
 	         /etc/config/monkey-business /etc/init.d/monkey-business /etc/init.d/mb-boothealth \
-	         /etc/init.d/monkey-business-observer \
+	         /etc/init.d/monkey-business-observer /etc/init.d/monkey-business-dns \
 	         /etc/init.d/mb-incident-log /etc/hotplug.d/iface/95-mb-incident-log \
 	         /usr/lib/lua/luci/i18n/monkey-business.ru.lmo \
 	         /usr/share/monkey-business \

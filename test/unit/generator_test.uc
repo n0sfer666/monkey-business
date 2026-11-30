@@ -1,10 +1,11 @@
 import { test, assert, assertEq, assertThrows, run } from "../harness.uc";
 import { parse } from "../../src/parser/subscription.uc";
-import { generate, generateProbe } from "../../src/generator/xray.uc";
+import { generate, generateProbe, generateDirectDns } from "../../src/generator/xray.uc";
 import { buildRouting } from "../../src/generator/routing.uc";
 import { buildStreamSettings } from "../../src/generator/outbounds.uc";
 import { buildDns } from "../../src/generator/dns.uc";
 import { validateDohBackup } from "../../src/generator/doh-backup.uc";
+import { validateDnsProfile } from "../../src/generator/direct-dns.uc";
 import { readfile } from "fs";
 
 const SERVERS = parse(readfile("test/fixtures/sub_urilist.txt")).servers;
@@ -480,6 +481,46 @@ test("custom proxy cannot hijack bootstrap DNS or health identity", function() {
 	assertEq(out.routing.rules[2].ip, ["8.8.8.8"]);
 	assertEq(out.routing.rules[2].outboundTag, "direct");
 	assert(!exists(out.routing.rules[2], "inboundTag"), "bootstrap is independent of user inbound lists");
+});
+
+test("explicit direct reserve validates the effective DNS profile", function() {
+	let version = () => "Xray 26.10.31";
+	let legacy = { direct_dns: "localhost", doh_url: "https+local://resolver.example/q", direct_dns_backup: "" };
+	assertEq(validateDnsProfile(legacy, () => die("legacy must not check Xray")), null);
+	let dns = { direct_dns: "10.1.2.3", direct_dns_backup: "10.1.2.4", doh_url: "https://resolver.example:8443/x" };
+	assertEq(validateDnsProfile(dns, version), null);
+	assertEq(validateDnsProfile(dns, () => "Xray 26.10.30"), "direct_dns_backup_xray_unsupported");
+	assertEq(validateDnsProfile(dns, version, ["10.1.2.4"]), "invalid_direct_dns_backup");
+	assertEq(validateDnsProfile(dns, version, [], { tproxy_port: "15355" }), "direct_dns_port_conflict");
+	for (let reserve in ["", "10.1.2.3", "127.1.2.3", "224.1.2.3", "0.0.0.0", "10.1.2.04", "2001:db8::2", "resolver.example"])
+		assertEq(validateDnsProfile({ ...dns, direct_dns_backup: reserve }, version),
+			reserve == "" ? null : "invalid_direct_dns_backup");
+	assertEq(validateDnsProfile({ ...dns, doh_url: "https+local://resolver.example/q" }, version), "invalid_direct_dns_backup_doh_url");
+});
+
+test("independent DNS uses fixed tunnel relays and isolates the exact direct scope", function() {
+	let server = { ...SERVER_A, address: "vpn.example" };
+	let config = { server, dns_transparent: true, global: { local_region: "ru", custom_direct: "my-host.example" },
+		dns: { mode: "split", direct_dns: "10.1.2.3", direct_dns_backup: "10.1.2.4",
+			doh_url: "https://resolver.example.:8443/q", doh_backup: "1" } };
+	let front = generateDirectDns(config), backend = generate(config);
+	assertEq(front.dns.servers[0].domains, ["full:vpn.example", "geosite:private", "geosite:category-ru"]);
+	assertEq(front.dns.servers[1].domains, front.dns.servers[0].domains);
+	assert(front.dns.servers[0].skipFallback && front.dns.servers[1].skipFallback && front.dns.servers[1].finalQuery);
+	assertEq(front.dns.servers[0].timeoutMs, 800);
+	assertEq(front.outbounds[0].protocol, "blackhole");
+	assertEq(front.inbounds[0].port, 5301);
+	assert(!length(filter(backend.inbounds, item => item.tag == "dns-in")));
+	let relays = filter(backend.inbounds, item => substr(item.tag, 0, 6) == "relay-");
+	assertEq(map(relays, item => [item.listen, item.port, item.settings.address, item.settings.port]),
+		[["127.0.0.1", 15354, "resolver.example.", 8443], ["127.0.0.1", 15355, "8.8.8.8", 443]]);
+	config.dns.mode = "doh";
+	assertEq(generateDirectDns(config).dns.servers[1].domains, ["full:vpn.example"]);
+	config.server.address = "203.0.113.9";
+	assertEq(map(generateDirectDns(config).dns.servers, item => item.tag), ["doh-primary", "doh-backup"]);
+	config.dns.direct_dns_backup = "";
+	assertEq(generateDirectDns(config), null);
+	assertEq(filter(generate(config).inbounds, item => item.tag == "dns-in")[0].port, 5300);
 });
 
 exit(run());

@@ -10,10 +10,11 @@ SELF_DIR=$(dirname "$0")
 ROOT="$SELF_DIR/../.."
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
-# стаб nft: аргументы каждого вызова -> $T/nftcalls (по строке на вызов), stdin "nft -f -" ->
-# $T/ruleset; прочие вызовы — no-op. ip — no-op.
+# Record only changes to the ruleset: read-only queries do not affect the swap.
+# A fresh kernel has no existing DNS redirect. Capture stdin for `nft -f -`.
 cat > "$T/nft" <<STUB
 #!/bin/sh
+[ "\$1" != list ] || exit 1
 echo "\$*" >> "$T/nftcalls"
 if [ "\$1" = "-f" ] && [ "\$2" = "-" ]; then cat > "$T/ruleset"; exit 0; fi
 exit 0

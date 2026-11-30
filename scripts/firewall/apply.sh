@@ -28,6 +28,24 @@ COUNTER="${MB_NFT_COUNTER:-}"
 BYPASS="${MB_DIRECT_BYPASS:-1}"
 RUSET_DIR="${MB_RUSET_DIR:-/usr/share/monkey-business}"
 FORCE="${MB_FORCE_PROXY:-}"
+DNS_ONLY="${MB_DNS_ONLY:-0}"
+DNS_BLOCK="${MB_DNS_BLOCK:-0}"
+[ "$DNS_BLOCK" != 1 ] || [ "$DNS_ONLY" = 1 ] || exit 1
+if [ "$DNS_ONLY" = 1 ]; then
+	[ "$DNS_PORT" = 5301 ] || exit 1
+	case "$LAN" in *[!A-Za-z0-9_.-]*) exit 1 ;; esac
+	[ "${#LAN}" -le 15 ] || exit 1
+	BYPASS=0
+fi
+DNS_INPUT=""
+if [ "$DNS_PORT" = 5301 ]; then
+	DNS_INPUT="
+	chain dns_input {
+		type filter hook input priority filter; policy accept;
+		iifname \"$LAN\" meta l4proto { tcp, udp } th dport $DNS_PORT ct status dnat ct original proto-dst 53 return
+		meta l4proto { tcp, udp } th dport $DNS_PORT drop
+	}"
+fi
 
 V4_LOCAL="{ 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 224.0.0.0/4, 240.0.0.0/4 }"
 V6_LOCAL="{ ::1, fc00::/7, fe80::/10 }"
@@ -172,6 +190,41 @@ if [ "$KILL" = 1 ]; then
 	}"
 fi
 
+PREROUTING="
+	chain prerouting {
+		type filter hook prerouting priority mangle; policy accept;$CORP_PRE
+		ip daddr $V4_LOCAL return
+		ip6 daddr $V6_LOCAL return
+		iifname \"$LAN\" meta l4proto { tcp, udp } th dport 53 return$FORCE_PRE$BYPASS_PRE
+		iifname \"$LAN\" meta l4proto { tcp, udp } $COUNTER tproxy to :$PORT meta mark set $MARK
+	}"
+if [ "$DNS_ONLY" = 1 ]; then
+	PREROUTING=""
+	FORWARD=""
+fi
+
+DNS_REDIRECT="iifname \"$LAN\" meta l4proto { tcp, udp } th dport 53 $COUNTER redirect to :$DNS_PORT"
+DNS_STARTUP=""
+if [ "$DNS_BLOCK" = 1 ]; then
+	DNS_REDIRECT=""
+	DNS_STARTUP="
+	chain dns_startup {
+		type filter hook prerouting priority -106; policy accept;$CORP_DNS
+		iifname \"$LAN\" meta l4proto { tcp, udp } th dport 53 $COUNTER drop
+	}"
+fi
+# nft changes the rule, not the existing NAT decision of a reused DNS socket.
+previous_dns="$(nft list chain inet monkey_business dns_dnat 2>/dev/null |
+	awk '$1 == "iifname" && $(NF-2) == "redirect" && $(NF-1) == "to" && $NF ~ /^:530[01]$/ {
+		gsub(/"/, "", $2); print $2, substr($NF, 2); exit
+	}')"
+old_port=''
+if [ -n "$previous_dns" ] && { [ "${previous_dns#* }" != "$DNS_PORT" ] || [ "$DNS_BLOCK" = 1 ]; }; then
+	command -v conntrack >/dev/null || exit 1
+	old_lan="${previous_dns% *}"
+	old_port="${previous_dns#* }"
+fi
+
 # Сначала nft (set -e прервёт при сбое ДО policy-routing -> нет окна утечки с ip-rule без nft).
 # Своп таблицы ОДНОЙ транзакцией: отдельный `nft delete table` перед созданием открывал окно, в
 # котором нет ни kill-switch, ни tproxy — форвард LAN->WAN уходил открытым через fw4 (на каждом
@@ -184,20 +237,30 @@ fi
 nft -f - <<EOF || exit 1
 table inet monkey_business
 delete table inet monkey_business
-table inet monkey_business {$BYPASS_SETS$FORCE_SETS$CORP_SETS
-	chain prerouting {
-		type filter hook prerouting priority mangle; policy accept;$CORP_PRE
-		ip daddr $V4_LOCAL return
-		ip6 daddr $V6_LOCAL return
-		iifname "$LAN" meta l4proto { tcp, udp } th dport 53 return$FORCE_PRE$BYPASS_PRE
-		iifname "$LAN" meta l4proto { tcp, udp } $COUNTER tproxy to :$PORT meta mark set $MARK
-	}
+table inet monkey_business {$BYPASS_SETS$FORCE_SETS$CORP_SETS$PREROUTING
 	chain dns_dnat {
 		type nat hook prerouting priority -105; policy accept;$CORP_DNS
-		iifname "$LAN" meta l4proto { tcp, udp } th dport 53 $COUNTER redirect to :$DNS_PORT
-	}$FORWARD
+		$DNS_REDIRECT
+	}$DNS_INPUT$DNS_STARTUP$FORWARD
 }
 EOF
+if [ -n "${old_port:-}" ]; then
+	for family in 4 6; do
+		addrs="$(ip "-$family" addr show dev "$old_lan")" || exit 1
+		for addr in $(printf '%s\n' "$addrs" | awk '$1 == "inet" || $1 == "inet6" { split($2, a, "/"); print a[1] }'); do
+			for proto in udp tcp; do
+				if ! result="$(LC_ALL=C conntrack -D -f "ipv$family" -p "$proto" --dport 53 \
+					--reply-port-src "$old_port" --reply-src "$addr" --dst-nat 2>&1)"; then
+					case "$result" in *': 0 flow entries have been deleted.') ;; *) printf '%s\n' "$result" >&2; exit 1 ;; esac
+				fi
+			done
+		done
+	done
+fi
+if [ "$DNS_ONLY" = 1 ]; then
+	MB_KEEP_DNS=1 sh "${0%/*}/flush.sh"
+	exit $?
+fi
 
 # Элементы force-сетов — отдельной транзакцией, по той же причине, что и RU-сеты ниже: запись, которую
 # не примет nft, не должна ронять документ с kill-switch. Загружаем ПООДИНОЧКЕ и ДО RU-сетов.

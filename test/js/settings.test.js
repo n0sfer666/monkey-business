@@ -97,8 +97,15 @@ const settingsSource = readFileSync(
   'utf8',
 );
 
+const sectionsSource = readFileSync(
+  join(__dirname, '../../luci/htdocs/luci-static/resources/view/monkey-business/set/sections.js'),
+  'utf8',
+);
+
 function settingsFlow(preflight, dns = { doh_backup: '1', doh_url: 'https://resolver.example/dns-query' }) {
   const events = [];
+  let saved = { ...dns };
+  const sections = { dns, global: {} };
   const deps = {
     _: (s) => s,
     view: { extend: (proto) => proto },
@@ -115,13 +122,18 @@ function settingsFlow(preflight, dns = { doh_backup: '1', doh_url: 'https://reso
       },
     },
     store: {
-      get: (section, option) => {
-        assert.strictEqual(section, 'dns');
-
-        return dns[option];
+      get: (section, option) => sections[section][option],
+      set: (section, option, value) => {
+        sections[section][option] = value;
       },
-      save: async () => events.push(['stage']),
-      apply: async () => events.push(['commit']),
+      save: async () => {
+        saved = { ...dns };
+        events.push(['stage']);
+      },
+      apply: async () => {
+        saved = { ...dns };
+        events.push(['commit']);
+      },
     },
     style: { MOBILE: '', add() {} },
     notice: { show: (text, level) => events.push([level, text]) },
@@ -131,7 +143,7 @@ function settingsFlow(preflight, dns = { doh_backup: '1', doh_url: 'https://reso
 
   page.draw = () => {};
 
-  return { page, events, dns };
+  return { page, events, dns, store: deps.store, saved: () => saved };
 }
 
 test('Settings will not stage or commit DNS settings without affirmative preflight', async () => {
@@ -149,7 +161,7 @@ test('Settings will not stage or commit DNS settings without affirmative preflig
 
       await page[action]();
       assert.deepStrictEqual(events, [
-        ['preflight', dns.doh_backup, dns.doh_url],
+        ['preflight', dns.doh_backup, dns.doh_url, '', '', '12345'],
         ['warning', message],
       ]);
     }
@@ -164,9 +176,9 @@ test('Settings revalidates staged opt-in before committing', async () => {
   result = { error: 'doh_backup_xray_unsupported' };
   await page.doApply();
   assert.deepStrictEqual(events, [
-    ['preflight', dns.doh_backup, dns.doh_url],
+    ['preflight', dns.doh_backup, dns.doh_url, '', '', '12345'],
     ['stage'],
-    ['preflight', dns.doh_backup, dns.doh_url],
+    ['preflight', dns.doh_backup, dns.doh_url, '', '', '12345'],
     ['warning', 'Backup DoH requires Xray 26.10.31 or newer.'],
   ]);
 });
@@ -177,9 +189,9 @@ test('Settings preflights both staging and committing the effective values, incl
   await page.doSave();
   await page.doApply();
   assert.deepStrictEqual(events, [
-    ['preflight', '', 'localhost'],
+    ['preflight', '', 'localhost', '', '', '12345'],
     ['stage'],
-    ['preflight', '', 'localhost'],
+    ['preflight', '', 'localhost', '', '', '12345'],
     ['commit'],
     ['runtime'],
     ['info', 'Configuration applied.'],
@@ -188,19 +200,104 @@ test('Settings preflights both staging and committing the effective values, incl
 
 test('Settings never stages or commits a DNS draft changed during the preflight', async () => {
   for (const action of ['doSave', 'doApply']) {
-    let resolve;
-    const pending = new Promise((done) => {
-      resolve = done;
-    });
-    const { page, events, dns } = settingsFlow(() => pending);
-    const actionResult = page[action]();
+    for (const [opt, value] of [
+      ['doh_url', 'https://dns.google/dns-query'],
+      ['direct_dns', '192.168.10.53'],
+      ['direct_dns_backup', '192.168.10.54'],
+    ]) {
+      let resolve;
+      const pending = new Promise((done) => {
+        resolve = done;
+      });
+      const { page, events, dns } = settingsFlow(() => pending);
+      const actionResult = page[action]();
 
-    dns.doh_url = 'https://dns.google/dns-query';
-    resolve({ ok: true });
-    await actionResult;
-    assert.deepStrictEqual(events, [
-      ['preflight', '1', 'https://resolver.example/dns-query'],
-      ['warning', 'Could not validate DNS settings. Try again.'],
-    ]);
+      dns[opt] = value;
+      resolve({ ok: true });
+      await actionResult;
+      assert.deepStrictEqual(events, [
+        ['preflight', '1', 'https://resolver.example/dns-query', '', '', '12345'],
+        ['warning', 'Could not validate DNS settings. Try again.'],
+      ]);
+    }
+  }
+});
+
+test('Direct DNS backup starts blank and saves or clears the value entered in the settings control', async () => {
+  const flow = settingsFlow(() => ({ ok: true }), {
+    doh_backup: '0',
+    doh_url: 'https://resolver.example:8443/dns-query',
+    direct_dns: '192.168.10.53',
+  });
+  const controls = {};
+  const deps = {
+    baseclass: { extend: (proto) => proto },
+    E() {},
+    store: {
+      ...flow.store,
+      get: (section, option) => (section === 'dns' ? flow.store.get(section, option) : undefined),
+    },
+    style: { MOBILE: '', add() {} },
+    schema,
+    datatype,
+    field: {
+      text: (opts) => opts,
+      select() {},
+      check() {},
+      hint: (hint) => hint,
+      error() {},
+      row: (opts) => {
+        controls[opts.id] = opts.control;
+
+        return opts;
+      },
+    },
+  };
+  const sections = new Function(...Object.keys(deps), sectionsSource)(...Object.values(deps));
+
+  sections.render({}, () => {}, false);
+  const control = controls['mb-dns-direct_dns_backup'];
+
+  assert.strictEqual(control.value, '');
+  assert.strictEqual(control.placeholder, '');
+  control.onInput(' 192.168.10.54 ');
+  await flow.page.doSave();
+  assert.strictEqual(flow.saved().direct_dns_backup, '192.168.10.54');
+  control.onInput('');
+  await flow.page.doApply();
+  assert.strictEqual(flow.saved().direct_dns_backup, '');
+  assert.deepStrictEqual(flow.events, [
+    ['preflight', '0', 'https://resolver.example:8443/dns-query', '192.168.10.53', '192.168.10.54', '12345'],
+    ['stage'],
+    ['preflight', '0', 'https://resolver.example:8443/dns-query', '192.168.10.53', '', '12345'],
+    ['commit'],
+    ['runtime'],
+    ['info', 'Configuration applied.'],
+  ]);
+});
+
+test('Direct DNS backup errors reject both Save and Apply before mutating saved settings', async () => {
+  for (const [error, message] of [
+    [
+      'invalid_direct_dns_backup',
+      'Direct DNS and its backup must be different IPv4 resolver addresses, neither belonging to this router.',
+    ],
+    ['direct_dns_backup_xray_unsupported', 'Direct DNS backup requires Xray 26.10.31 or newer.'],
+    ['invalid_direct_dns_backup_doh_url', 'Direct DNS backup requires a valid HTTPS DoH URL.'],
+    ['direct_dns_port_conflict', 'A port required by Direct DNS backup is already in use.'],
+  ]) {
+    for (const action of ['doSave', 'doApply']) {
+      const flow = settingsFlow(() => ({ error }), { doh_backup: '0', direct_dns: '192.168.10.53' });
+
+      flow.store.set('dns', 'direct_dns_backup', '192.168.10.54');
+      flow.store.set('global', 'tproxy_port', '5301');
+
+      await flow.page[action]();
+      assert.deepStrictEqual(flow.saved(), { doh_backup: '0', direct_dns: '192.168.10.53' });
+      assert.deepStrictEqual(flow.events, [
+        ['preflight', '0', '', '192.168.10.53', '192.168.10.54', '5301'],
+        ['warning', message],
+      ]);
+    }
   }
 });

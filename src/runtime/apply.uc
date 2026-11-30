@@ -15,8 +15,10 @@ import { outboundPayload } from '../lib/outbound.uc';
 import { serverRef } from '../lib/availability.uc';
 import { initial } from '../lib/health.uc';
 import { APPLIED, loadApplied, storeApplied } from './applied.uc';
-import { CONF_DIR, XRAY_CONF, GEO_DIR, GEO_SCRIPT } from './paths.uc';
-import { validateDohBackup } from '../generator/doh-backup.uc';
+import { CONF_DIR, XRAY_CONF, DIRECT_DNS_CONF, GEO_DIR, GEO_SCRIPT } from './paths.uc';
+import { DIRECT_DNS_PORT, validateDnsProfile } from '../generator/direct-dns.uc';
+import { renderDirectDns, validateDirectDns, directDnsRelaysReady, guardDirectDns, startDirectDns, stopDirectDns } from './direct-dns.uc';
+import { localAddresses } from '../lib/local-addresses.uc';
 import { xrayVersion } from './xray-version.uc';
 
 // Размер, а не только наличие: оборванная закачка оставляет .dat в пару килобайт — проверка
@@ -36,12 +38,14 @@ function applyRuntime(sh) {
 	// intentOn=true: reload идёт с MB_INTENT=1 — init-скрипт поднимается, не глядя на ещё не
 	// выставленный тумблер. Нужен только пути включения (service_toggle); остальные вызовы обязаны
 	// упираться в гейт, иначе config_apply при выключенном VPN снова поднимал бы туннель молча.
-	function applyConfig(jsonStr, intentOn, applied, routing, bridge, runtimeGlobal, transitionHeld) {
+	function applyConfig(jsonStr, intentOn, applied, routing, bridge, runtimeConfig, transitionHeld) {
 		let token = nonce();
 		let predecessor = loadApplied();
-		let dnsError = validateDohBackup((applied ?? predecessor?.config)?.dns, () => xrayVersion(sh));
+		let config = applied ?? runtimeConfig ?? predecessor?.config, g = config?.global || {};
+		let dnsError = validateDnsProfile(config?.dns, () => xrayVersion(sh),
+			localAddresses(readfile('/proc/net/fib_trie'), true), g);
 		if (dnsError != null) return dnsError;
-		let g = applied != null ? applied.global : runtimeGlobal || (predecessor != null ? predecessor.config.global : {});
+		let dnsBody = renderDirectDns(config), oldDns = readfile(DIRECT_DNS_CONF);
 		function globals(value) {
 			return 'MB_APPLIED_LAN_IFACE=' + sh.shq(value.lan_iface || 'br-lan') +
 				' MB_APPLIED_TPROXY_PORT=' + int(value.tproxy_port || 12345) +
@@ -51,9 +55,11 @@ function applyRuntime(sh) {
 		routing = routing || { mode: g.routing_mode || 'bypass-local', region: g.local_region || 'ru', proxy: g.custom_proxy || '' };
 		if (routing != null) overrides += 'MB_ROUTING_MODE=' + sh.shq(routing.mode) +
 			' MB_LOCAL_REGION=' + sh.shq(routing.region) + ' MB_FORCE_PROXY=' + sh.shq(routing.proxy) + ' ';
-		function firewall(global, scope) {
+		function firewall(global, scope, dns, dnsOnly, dnsBlocked) {
 			let env = 'MB_LAN_IFACE=' + sh.shq(global.lan_iface || 'br-lan') +
 				' MB_TPROXY_PORT=' + int(global.tproxy_port || 12345) +
+				(dns != null ? ' MB_DNS_PORT=' + DIRECT_DNS_PORT : '') + (dnsOnly ? ' MB_DNS_ONLY=1' : '') +
+				(dnsBlocked ? ' MB_DNS_BLOCK=1' : '') +
 				' MB_KILL_SWITCH=' + (isTrueByDefault(global.kill_switch) ? '1' : '0') +
 				' MB_DIRECT_BYPASS=' + (directBypass({ routing_mode: scope.mode, local_region: scope.region }) ? '1' : '0') +
 				' MB_FORCE_PROXY=' + sh.shq(scope.proxy || '') + ' ';
@@ -65,6 +71,7 @@ function applyRuntime(sh) {
 		system('mkdir -p ' + CONF_DIR);
 		if (!geoPresent()) return 'geo databases missing — press "Update geo databases" on the Dashboard first';
 		if (!privateDirectory(DIR)) return 'unsafe_runtime_directory';
+		if (!validateDirectDns(sh, dnsBody)) return 'direct_dns_config_failed';
 		let tmp = CONF_DIR + '/.xray.new.json';
 		if (!atomicPrivate(tmp, jsonStr)) return 'failed to write config (disk full?)';
 		let validation = sh.runCapture('timeout 10 xray run -test -c ' + tmp + ' 2>&1');
@@ -72,20 +79,25 @@ function applyRuntime(sh) {
 		let hy = CONF_DIR + '/hysteria.json';
 		let before = {};
 		let liveGroup = '/sys/fs/cgroup/monkey-business-engines/live';
-		let verify = applied != null ? applied.health != null : runtimeGlobal != null;
+		let verify = (applied != null ? applied.health != null : runtimeConfig != null) || dnsBody != null || oldDns != null;
 		let oldProcesses = verify ? engineIdentities(liveGroup) : [];
 		let oldOwner = verify ? listenerOwner(liveGroup, 11800) : null;
 		let oldBridge = verify ? listenerOwner(liveGroup, 10810) : null;
 		let tablePresent = verify ? sh.runCapture('timeout 1 nft list table inet monkey_business >/dev/null 2>&1').ok : true;
 		let wasOff = (intentOn && !isTrueByDefault(applied != null ? applied.global.enabled : null)) || (verify && oldOwner == null && !tablePresent);
-		function ready(changedXray, changedBridge, wantsBridge, blocked, allowedXray, allowedBridge) {
+		let wasDnsBlocked = verify && oldOwner == null && sh.runCapture(
+			'timeout 1 nft list chain inet monkey_business dns_startup >/dev/null 2>&1').ok;
+		let wasDnsOnly = wasDnsBlocked || (oldDns != null && oldOwner == null && sh.runCapture(
+			'timeout 1 nft list chain inet monkey_business dns_dnat >/dev/null 2>&1 && ! nft list chain inet monkey_business prerouting >/dev/null 2>&1').ok);
+		function ready(changedXray, changedBridge, wantsBridge, blocked, allowedXray, allowedBridge, sidecar) {
 			if (!verify) return true;
 			let until = +split(readfile('/proc/uptime'), ' ')[0] + 5;
 			while (+split(readfile('/proc/uptime'), ' ')[0] < until) {
 				let x = listenerOwner(liveGroup, 11800), h = listenerOwner(liveGroup, 10810);
 				let xChanged = !changedXray || acceptedOwner(x, blocked, allowedXray);
 				let hChanged = !changedBridge || acceptedOwner(h, blocked, allowedBridge);
-				if (x != null && xChanged && (wantsBridge ? h != null && hChanged : h == null)) return true;
+				if (x != null && xChanged && (sidecar == null || directDnsRelaysReady(x, sidecar)) &&
+					(wantsBridge ? h != null && hChanged : h == null)) return true;
 				socket.poll(20);
 			}
 			return false;
@@ -117,10 +129,11 @@ function applyRuntime(sh) {
 			let barrier = beginTransition(sh, guardScopes);
 			if (barrier != null) { unlink(tmp); return barrier; }
 		}
-		let error = null;
+		let error = dnsBody != null && (oldDns == null || wasDnsBlocked) && !guardDirectDns(sh, g)
+			? 'direct_dns_guard_failed' : null;
 		// Install the bridge together with Xray, after offline validation. A rejected
 		// VLESS candidate must never remove the still-applied Hysteria bridge.
-		if (bridge != null) {
+		if (error == null && bridge != null) {
 			if (bridge.json == null) { if (stat(hy) != null && !unlink(hy)) error = 'bridge_remove_failed'; }
 			else if (readfile(hy) != bridge.json && !atomicPrivate(hy, bridge.json)) error = 'bridge_write_failed';
 		}
@@ -131,8 +144,11 @@ function applyRuntime(sh) {
 		unlink(tmp);
 		if (error == null && !sh.runCapture(reload).ok)
 			error = 'runtime_reload_failed';
-		if (error == null && !ready(before[XRAY_CONF] != jsonStr, before[hy] != readfile(hy), stat(hy) != null, oldProcesses, null, null)) error = 'runtime_not_ready';
-		if (error == null && !firewall(g, routing)) error = 'runtime_firewall_failed';
+		if (error == null && !ready(before[XRAY_CONF] != jsonStr, before[hy] != readfile(hy), stat(hy) != null,
+			oldProcesses, null, null, dnsBody != null ? config : null)) error = 'runtime_not_ready';
+		if (error == null) error = startDirectDns(sh, dnsBody, g);
+		if (error == null && !firewall(g, routing, dnsBody)) error = 'runtime_firewall_failed';
+		if (error == null && dnsBody == null && oldDns != null && !stopDirectDns(sh)) error = 'direct_dns_stop_failed';
 		if (error == null && applied != null && !storeApplied(applied, changed ? null : predecessor.generation)) error = 'applied_snapshot_write_failed';
 		if (error == null && applied != null) {
 			let recorded = loadApplied();
@@ -143,6 +159,8 @@ function applyRuntime(sh) {
 			if (!atomicPrivate(POLICY, sprintf('%J', policySnapshot(rules, seedPolicies, dns, null, now)))) error = 'policy_snapshot_failed';
 		}
 		if (error == null && guardOwned) error = endTransition(sh);
+		let startup = DIR + '/startup.json';
+		if (error == null && stat(startup) != null && !unlink(startup)) error = 'startup_journal_cleanup_failed';
 
 		if (error != null) {
 			let restored = true;
@@ -155,8 +173,19 @@ function applyRuntime(sh) {
 			}
 			// No working predecessor exists on first activation. Do not report recovery
 			// of an outbound that never ran.
-			if (wasOff) {
-				if (!sh.runCapture('MB_APPLYING=1 timeout 20 /etc/init.d/monkey-business stop >/dev/null 2>&1').ok) restored = false;
+			if (wasDnsBlocked) {
+				if (!stopDirectDns(sh, true)) restored = false;
+				if (oldDns != null && !atomicPrivate(DIRECT_DNS_CONF, oldDns)) restored = false;
+			} else if (oldDns != null && startDirectDns(sh, oldDns, predecessor?.config.global || g) != null) restored = false;
+			if (wasOff || wasDnsOnly) {
+				// A failed retry must restore the pre-existing DNS-only state, not restart VPN.
+				if (wasDnsOnly && !firewall(predecessor.config.global, {
+					mode: predecessor.config.global.routing_mode || 'bypass-local',
+					region: predecessor.config.global.local_region || 'ru',
+					proxy: predecessor.config.global.custom_proxy || ''
+				}, true, true, wasDnsBlocked)) restored = false;
+				let keep = wasDnsOnly ? 'MB_KEEP_DNS=1 ' : '';
+				if (!sh.runCapture(keep + 'MB_APPLYING=1 timeout 20 /etc/init.d/monkey-business stop >/dev/null 2>&1').ok) restored = false;
 			} else if (before[XRAY_CONF] == null) restored = false;
 			else {
 				let previousRouting = predecessor != null ? predecessor.config.global : null;
@@ -166,10 +195,11 @@ function applyRuntime(sh) {
 				restoreReload += 'timeout 20 /etc/init.d/monkey-business reload >/dev/null 2>&1';
 				if (!sh.runCapture(restoreReload).ok ||
 					!ready(before[XRAY_CONF] != jsonStr, before[hy] != installedBridge, before[hy] != null,
-					rollbackProcesses, oldOwner, oldBridge) ||
+					rollbackProcesses, oldOwner, oldBridge, oldDns != null ? predecessor?.config : null) ||
 					!firewall(previousRouting || g, { mode: previousRouting != null ? previousRouting.routing_mode || 'bypass-local' : routing.mode,
 						region: previousRouting != null ? previousRouting.local_region || 'ru' : routing.region,
-						proxy: previousRouting != null ? previousRouting.custom_proxy || '' : routing.proxy })) restored = false;
+						proxy: previousRouting != null ? previousRouting.custom_proxy || '' : routing.proxy }, oldDns)) restored = false;
+				if (oldDns == null && dnsBody != null && !stopDirectDns(sh)) restored = false;
 			}
 			if (restored && guardOwned && endTransition(sh) != null) restored = false;
 			return restored ? error : 'rollback_failed';

@@ -8,6 +8,8 @@ import { privateJson } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/p
 import { monotonic } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/routing-v2.uc';
 import * as sh from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/shell.uc';
 import { incidentRecovery } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/incident-emit.uc';
+import { directDnsEnabled } from '/usr/share/rpcd/ucode/lib/monkey-business/generator/direct-dns.uc';
+import { directDnsOwner, guardDirectDns } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/direct-dns.uc';
 let action = ARGV[0];
 if (index(['0', '1', '2', '3', 'retry', 'stop'], action) < 0) exit(1);
 function finish(code, outcome, reason) {
@@ -62,8 +64,15 @@ if (fence() != expected || expected == null) { lock.close(); finish(0, 'skipped'
 if (action == '1')
 	for (let p in processes) if (processIdentity(p.pid) == p.identity) system('kill -KILL ' + p.pid + ' 2>/dev/null');
 let result = true;
-if (action == 'stop' || action == '3') result = sh.runCapture('MB_APPLYING=1 timeout 20 /etc/init.d/monkey-business stop >/dev/null 2>&1').ok;
-if (action == '1' || action == '3') result = sh.runCapture('MB_APPLYING=1 /etc/init.d/monkey-business start >/dev/null 2>&1').ok && result;
+if (action == 'stop' || action == '3') {
+	let keep = directDnsEnabled(loadApplied()?.config.dns) ? 'MB_KEEP_DNS=1 ' : '';
+	result = sh.runCapture(keep + 'MB_APPLYING=1 timeout 20 /etc/init.d/monkey-business stop >/dev/null 2>&1').ok;
+}
+if (action == '1' || action == '3') {
+	let config = loadApplied()?.config;
+	let dnsReady = !directDnsEnabled(config?.dns) || (directDnsOwner(sh) != null && guardDirectDns(sh, config.global));
+	result = dnsReady && sh.runCapture('MB_APPLYING=1 /etc/init.d/monkey-business start >/dev/null 2>&1').ok && result;
+}
 lock.close();
 if (!result) finish(1, 'failed', 'service_failed');
 if (action == '0' && length(processes) == 0) finish(0, 'skipped', 'no_live_engine');

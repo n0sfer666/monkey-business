@@ -294,7 +294,7 @@ owned_file() {
 		''|*[!a-zA-Z0-9._/-]*|/*|*//*|*/../*|*/./*|*/..|*/.) return 1;;
 	esac
 	case "$1" in
-		etc/init.d/monkey-business|etc/init.d/monkey-business-observer|etc/init.d/mb-boothealth|etc/init.d/mb-incident-log|\
+		etc/init.d/monkey-business|etc/init.d/monkey-business-observer|etc/init.d/monkey-business-dns|etc/init.d/mb-boothealth|etc/init.d/mb-incident-log|\
 		etc/hotplug.d/iface/95-mb-incident-log|usr/share/rpcd/ucode/monkey-business.uc|\
 		usr/share/rpcd/ucode/lib/monkey-business/*|usr/share/monkey-business/*|\
 		usr/lib/lua/luci/i18n/monkey-business.ru.lmo|usr/share/luci/menu.d/luci-app-monkey-business.json|\
@@ -335,7 +335,17 @@ snapshot() {
 		printf '%s %s\n' "$instance" "$pid"
 		printf '%s\n' "${statline##*) }" | awk '{print $20}'
 	done
-	for path in /etc/monkey-business/active /etc/monkey-business/xray.json /etc/monkey-business/hysteria.json; do
+	service=$(ubus -t 3 call service list '{"name":"monkey-business-dns"}') || return 1
+	pid=$(printf '%s' "$service" | jsonfilter -e '@["monkey-business-dns"].instances.resolver.pid') || pid=''
+	case "$pid" in
+		'');;
+		*[!0-9]*) return 1;;
+		*)
+			statline=$(cat "/proc/$pid/stat") || return 1
+			printf 'resolver %s\n' "$pid"
+			printf '%s\n' "${statline##*) }" | awk '{print $20}';;
+	esac
+	for path in /etc/monkey-business/active /etc/monkey-business/xray.json /etc/monkey-business/hysteria.json /etc/monkey-business/xray-dns.json; do
 		if [ -f "$path" ]; then sha256sum "$path" || return 1; fi
 	done
 }

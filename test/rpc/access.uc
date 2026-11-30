@@ -30,6 +30,12 @@ let write = call('monkey-business', 'routing_apply', {}, writer);
 assert(write[0] == 0 && write[1].error == 'invalid_request', 'writer routing dispatch positive control failed');
 let dns = call('monkey-business', 'dns_validate', { doh_backup: '0', doh_url: '' }, writer);
 assert(dns[0] == 0 && dns[1].ok, 'writer DNS validation dispatch failed');
+let reserve = { direct_dns: '10.2.0.2', direct_dns_backup: '10.2.0.2', doh_backup: '0', doh_url: '' };
+let readPreflight = call('monkey-business', 'dns_validate', reserve, reader);
+assert(readPreflight[0] == 0 && readPreflight[1].error == 'invalid_direct_dns_backup',
+	'read-only preflight changed the existing DNS validation ACL');
+let rejectedDns = call('monkey-business', 'dns_validate', reserve, writer);
+assert(rejectedDns[0] == 0 && rejectedDns[1].error == 'invalid_direct_dns_backup', 'duplicate direct reserve accepted');
 
 for (let method in ['availability_start', 'availability_cancel', 'availability_settings_get', 'availability_settings_apply', 'servers_order_apply', 'check_exit'])
 	assert(call('monkey-business', method, {}, reader)[0] != 0, 'read-only dispatch allowed ' + method);

@@ -197,3 +197,21 @@ msgstr "Для резервного DoH нужен Xray версии 26.10.31 и
 
 msgid "Could not validate DNS settings. Try again."
 msgstr "Не удалось проверить настройки DNS. Повторите попытку."
+
+msgid "Direct DNS backup"
+msgstr "Прямой резерв DNS"
+
+msgid "Optional IPv4 resolver (UDP port 53) for direct DNS queries if the primary returns no IP address. Unlike Backup DoH, it does not use the VPN. Leave blank to keep the existing DNS behavior."
+msgstr "Необязательный IPv4-резолвер (UDP-порт 53) для прямых DNS-запросов, если основной не вернул IP-адрес. В отличие от резервного DoH, он не использует VPN. Оставьте поле пустым, чтобы сохранить прежнее поведение DNS."
+
+msgid "Direct DNS and its backup must be different IPv4 resolver addresses, neither belonging to this router."
+msgstr "Укажите разные IPv4-адреса основного и резервного прямых DNS-резолверов. Ни один из адресов не должен принадлежать этому роутеру."
+
+msgid "Direct DNS backup requires Xray 26.10.31 or newer."
+msgstr "Для прямого резерва DNS нужен Xray версии 26.10.31 или новее."
+
+msgid "Direct DNS backup requires a valid HTTPS DoH URL."
+msgstr "Для прямого резерва DNS нужен корректный HTTPS-адрес DoH."
+
+msgid "A port required by Direct DNS backup is already in use."
+msgstr "Один из портов, необходимых для прямого резерва DNS, уже занят."

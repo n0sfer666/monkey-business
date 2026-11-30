@@ -11,7 +11,9 @@ const SWITCH_CODES = [
 	'runtime_firewall_failed', 'transition_recovery_required', 'transition_preparation_failed',
 	'transition_install_failed', 'transition_snapshot_failed', 'transition_release_failed',
 	'unsafe_runtime_directory', 'mutation_failed', 'invalid_doh_backup_url', 'doh_backup_xray_unsupported',
-	'rollback_failed', 'internal_error'
+	'invalid_direct_dns_backup', 'direct_dns_backup_xray_unsupported', 'invalid_direct_dns_backup_doh_url',
+	'direct_dns_port_conflict', 'direct_dns_guard_failed', 'direct_dns_config_failed', 'direct_dns_not_ready', 'direct_dns_stop_failed',
+	'startup_journal_cleanup_failed', 'rollback_failed', 'internal_error'
 ];
 const IFACES = ['wan', 'wan6', 'lan'];
 const STATES = ['unknown', 'up', 'down'];
