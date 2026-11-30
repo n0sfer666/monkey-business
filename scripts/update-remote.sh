@@ -131,12 +131,18 @@ wait_rpc() {
 }
 
 stop_journal() {
-	local state
+	local state attempts=0
 	state=$(ubus -t 3 call service list '{"name":"mb-incident-log"}') || return 1
 	if [ -z "$(printf '%s' "$state" | jsonfilter -e '@["mb-incident-log"].instances.instance1')" ]; then return 0; fi
 	timeout 8 "$journal" stop >/dev/null 2>&1 || return 1
-	state=$(ubus -t 3 call service list '{"name":"mb-incident-log"}') || return 1
-	[ -z "$(printf '%s' "$state" | jsonfilter -e '@["mb-incident-log"].instances.instance1')" ]
+	# procd acknowledges the stop before the instance has finished SIGTERM cleanup.
+	while [ "$attempts" -lt 8 ]; do
+		state=$(ubus -t 3 call service list '{"name":"mb-incident-log"}') || return 1
+		if [ -z "$(printf '%s' "$state" | jsonfilter -e '@["mb-incident-log"].instances.instance1')" ]; then return 0; fi
+		attempts=$((attempts + 1))
+		sleep 1
+	done
+	return 1
 }
 
 file_replace() {
