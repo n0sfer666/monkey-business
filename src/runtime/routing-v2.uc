@@ -6,9 +6,8 @@ import { fingerprint } from './fingerprint.uc';
 import { acquireMutation } from './mutation.uc';
 import { privateDirectory, privateJson, atomicPrivate, nonce } from './private-store.uc';
 import { planPolicy, corporateRuntime, policySnapshot, setsSnapshot, retainedDns, ruleStatuses, DIR, SETS, POLICY } from './corporate.uc';
-import { changedDomainRules, dnsErrors } from '../lib/corporate.uc';
 import { updateDns } from '../lib/corporate-dns.uc';
-import { lookupDomains } from './corporate-dns.uc';
+import { validateDomains } from './corporate-dns.uc';
 import { readHealth, healthContext } from './health-context.uc';
 import { initial } from '../lib/health.uc';
 import { declarations } from '../generator/corporate-nft.uc';
@@ -27,8 +26,8 @@ function routingRuntime(sh, freshCursor, app, running) {
 		return parseAddresses(fib);
 	}
 	function stored() { return readRouting(freshCursor()); }
-	function lookup(rules, addresses) {
-		return lookupDomains(sh, map(rules, function(rule) { return rule.address; }), addresses);
+	function validate(rules, previous, addresses, id) {
+		return validateDomains(sh, rules, previous, addresses, id);
 	}
 	function snapshot() {
 		let cursor = freshCursor();
@@ -77,11 +76,10 @@ function routingRuntime(sh, freshCursor, app, running) {
 		let result = { prefix: DIR + '/routing-' + nonce(), candidate: candidate };
 		try {
 			let addresses = localAddresses();
-			let changed = changedDomainRules(candidate.corporate_rules, before.candidate.corporate_rules);
 			result.measured = monotonic();
-			result.answers = length(changed) ? lookup(changed, addresses) : {};
-			let items = dnsErrors(changed, result.answers);
-			if (length(items)) return { ...result, error: 'invalid_candidate', items: items };
+			let dns = validate(candidate.corporate_rules, before.candidate.corporate_rules, addresses);
+			if (length(dns.items)) return { ...result, error: 'invalid_candidate', items: dns.items };
+			result.answers = dns.answers;
 			if (!before.enabled) return result;
 			result.config = withRouting(before.outbound.config, candidate);
 			result.config.local_addresses = addresses;
@@ -141,7 +139,7 @@ function routingRuntime(sh, freshCursor, app, running) {
 	}
 	return {
 		requestBody: fingerprint, localAddresses: localAddresses, routingSnapshot: snapshot, requestResult: requestResult,
-		routingStored: stored, lookupCorporate: lookup,
+		routingStored: stored, validateCorporateDns: validate,
 		prepareRouting: prepare, discardRouting: discard,
 		lockMutation: function() { lock = acquireMutation(); return lock != null; },
 		unlockMutation: function() { if (lock != null) lock.close(); lock = null; },

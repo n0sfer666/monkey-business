@@ -56,57 +56,37 @@ The app needs these packages on the router:
 
 ## 2. Deploy the application files
 
-**Recommended: `make deploy`.** From the repo checkout:
+**First installation: `make deploy`.** From the repo checkout:
 
 ```sh
 npm ci                            # once: ESLint + Prettier for the JS checks
 make deploy HOST=root@<router-ip>
 ```
 
-`make deploy` is a thin wrapper (`scripts/deploy.sh`) around the dev deployer. It exists so a
-push to real hardware is safe and one-line: it first runs the local checks
-(`make lint check test-unit`) so you never ship broken code, then sets the device defaults
-(SSH port 22) and hands off to `scripts/deploy-vm.sh` for the actual copy. Re-running it is an
-**update** — files are refreshed while your `/etc/config/monkey-business` (servers, selection,
-settings) is kept intact. Optional env overrides (prefix the command, e.g.
-`MB_PASS=secret make deploy HOST=…`): `MB_PORT` (SSH port), `MB_PASS` (root password if you don't
-use a key), `MB_SKIP_CHECKS=1` (skip the pre-flight checks when Docker isn't available).
-
-Under the hood it calls `scripts/deploy-vm.sh`, which you can also run directly for finer control
-(this is what `make deploy` ends up executing):
+The installer refuses to overwrite an existing Monkey Business installation. For a configured
+gateway, use a trusted SSH key and run:
 
 ```sh
-MB_VM_SSH_HOST=root@<router-ip> \
-MB_VM_SSH_PORT=22 \
-MB_VM_SSH_PASS=<root-password> \
-  sh scripts/deploy-vm.sh
+make update HOST=root@<router-ip>
+make update HOST=root@<router-ip> DIAGNOSTICS=1  # explicitly start the SD journal
 ```
 
-```nu
-# nushell
-with-env {
-  MB_VM_SSH_HOST: "root@<router-ip>",
-  MB_VM_SSH_PORT: "22",
-  MB_VM_SSH_PASS: "<root-password>"
-} { sh scripts/deploy-vm.sh }
-```
+Update runs `lint`, `check` and `test-unit` before connecting to the router. It does not install
+packages, reapply the VPN config or change DNS, firewall rules, or the selected server. It
+reloads only RPC and the relevant observer, recovery and journal processes. If verification
+fails, it restores the previous files and journal setting. On incomplete rollback it prints
+the path to the private backup in `/tmp`; preserve it and do not retry blindly.
 
-**With an SSH key** (recommended) — authorize it once (`ssh-copy-id root@<router-ip>`), then drop
-`MB_VM_SSH_PASS` entirely; the script uses plain `ssh`/`scp`, so your key/agent is picked up
-automatically (no extra flag needed):
-
-```sh
-MB_VM_SSH_HOST=root@<router-ip> MB_VM_SSH_PORT=22 sh scripts/deploy-vm.sh
-```
-
-```nu
-# nushell
-with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22" } { sh scripts/deploy-vm.sh }
-```
+Use `MB_PORT` if SSH does not use port 22. `MB_PASS` and `MB_SKIP_CHECKS` apply only to initial
+installation, not update. Keep the target in your SSH known hosts.
 
 `<router-ip>` is the router's LAN address — usually `192.168.1.1` (private `192.168.x.x`). Double-check
 it: `191.168.x.x` is a *public* internet address, not your LAN, and will fail with
 `Connection closed … / lost connection`.
+
+The SSH deployment builds the Russian LuCI catalog on the workstation. Put OpenWrt LuCI's
+`po2lmo` (for example, the SDK host tool) on `PATH`, or set `MB_PO2LMO` to its executable path.
+No translation compiler is needed on the router.
 
 What this does:
 
@@ -119,9 +99,10 @@ What this does:
     shared downloader → `fetch.sh`,
   - watchdog → `/etc/init.d/monkey-business-observer` + observer/recovery/job helpers, bypass-set builder →
     `ruset.sh`.
-- **Checks runtime deps** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`, `coreutils-timeout`, `flock`, `conntrack`, `curl`, `bind-dig`, the ucode/rpcd modules) and
-  installs missing ones one at a time. If a required package fails, **the deploy fails**: silently
-  handing over a router without xray is worse than not deploying (override: `MB_ALLOW_MISSING=1`).
+- **Checks runtime deps** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`,
+  `coreutils-timeout`, `flock`, `conntrack`, `curl`, and the ucode/rpcd modules) and installs
+  missing ones before placing application files. Install `bind-dig` separately before adding
+  corporate hostname rules; IPv4 rules do not require it.
 - **Installs NIC firmware v1** (`nicfw.sh apply`) when the `r8152` driver is present — see Section 9.
 - **Registers NIC/subscription cron and enables the procd observer** and enables `cron` — idempotent, so re-deploys don't duplicate
   them: `monkey-business-observer` (procd, Section 8) and `* * * * * …/nicwatch.sh` (USB NIC
@@ -131,8 +112,6 @@ What this does:
 - **Downloads the geo databases** if `/usr/share/xray/{geoip,geosite}.dat` are missing, then builds
   the kernel bypass sets (`ruset.sh build`). Neither is fatal: if the download fails you can still
   do it later from the UI, and without the sets local traffic simply goes direct *through* Xray.
-- **Preserves your existing `/etc/config/monkey-business`** across re-deploys (treated as a conffile).
-- Installs any missing runtime deps via `apk` (idempotent).
 - Restarts `rpcd` and verifies the ubus object registered:
   `>> OK: ubus-объект monkey-business зарегистрирован`.
 
@@ -299,6 +278,66 @@ Verify the exit path:
   ```
 - From a **LAN client** (the real test — this box is your gateway): browse to a foreign site and
   check the observed IP; a local-region site should still report your real IP.
+
+### Keep an incident log across reboots
+
+The on-device journal is off by default, including on upgrade. To enable it explicitly as root over SSH:
+
+```sh
+uci set monkey-business.diagnostics=diagnostics
+uci set monkey-business.diagnostics.enabled=1
+uci commit monkey-business
+/etc/init.d/mb-incident-log restart
+```
+
+Read `/usr/local/monkey-business/diagnostics/events-YYYY-MM-DD.jsonl` as root. Each file
+covers one local event date, up to 512 KiB. The collector keeps today and the previous 29
+local dates and removes older daily files even without new events. The 16 MiB total budget
+includes the closure marker and any existing `events.jsonl` and `events.jsonl.1`; the old
+files are not modified or deleted automatically. At a limit the collector skips new rows
+instead of evicting retained history. It pauses both writes and cleanup until the router
+confirms its clock. Ordinary `logread` remains available.
+Recording resumes once the kernel reports current clock synchronization. This also works
+when the router was already synchronized before installation. The Linux/aarch64 helper is
+built off-device (`MB_CLOCK_CC` or `MB_CLOCK_BIN` for the SSH installer); it never sets the time.
+On older BusyBox, a previously confirmed, continuous clock can continue for up to
+8192 seconds between confirmations. A clock step immediately stops both writes and cleanup.
+
+The journal contains selected system, link, VPN, DNS, recovery and RPC events, not connection
+logs or query names. To stop both recording and retention cleanup, set `enabled=0`, commit
+and restart only `mb-incident-log`. A power loss or read-only filesystem can still lose
+recent events; storage failures are reported in `logread` and do not change the VPN.
+
+### Backup DoH and recurrent DNS failures
+
+**Settings → DNS → Backup DoH** is opt-in and needs Xray 26.10.31 or newer. The primary
+stays unchanged. If it returns no IP for an external name, Xray tries Google Public DNS
+(`https://8.8.8.8/dns-query`) through the VPN; the default budget is four seconds for each
+attempt. A shorter client deadline may expire first. A tunnel failure does not send external
+queries to Direct DNS; local split and VPN-bootstrap names never use the Google backup.
+
+If DNS fails again, before switching servers, record router time and `pidof xray`. Compare normal
+resolution from a LAN client (`nslookup example.com <router-ip>`) with DoH probes from the router:
+
+```sh
+doh_probe() {
+  url=$1; shift
+  printf '\000\000\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001' |
+    curl --disable "$@" -fsS --connect-timeout 3 --max-time 6 \
+      -H 'content-type: application/dns-message' --data-binary @- \
+      -w '%{stderr}HTTP %{http_code}; %{time_total}s\n' "$url" | hexdump -C
+}
+for url in https://1.1.1.1/dns-query https://8.8.8.8/dns-query; do
+  doh_probe "$url" --noproxy '*'
+  doh_probe "$url" --noproxy '' --socks5-hostname 127.0.0.1:10808
+done
+```
+
+Substitute the configured primary if different. A valid reply has HTTP 200, the DNS response bit,
+RCODE 0 (low four bits of byte 3, zero-based), and a nonzero answer count (bytes 6–7).
+The SOCKS probe follows split routing: only label it “via VPN” if Xray shows `socks-test -> proxy`
+for the endpoint. Capture the results before restarting the service; a successful later probe
+does not identify what failed on the previous VPN exit.
 
 ---
 

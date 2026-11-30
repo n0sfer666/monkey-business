@@ -12,9 +12,14 @@ style.add(
   'corporate',
   [
     '.mb .mb-corporate-list{display:flex;flex-direction:column;gap:10px}',
-    '.mb .mb-corporate-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;padding:10px 0;border-bottom:1px solid var(--mb-line)}',
-    '.mb .mb-corporate-row>strong,.mb .mb-corporate-row>span{grid-column:1/-1;overflow-wrap:anywhere}',
+    '.mb .mb-corporate-row{display:grid;min-width:0;gap:8px;padding:10px 0;border-bottom:1px solid var(--mb-line);overflow-wrap:anywhere}',
     '.mb .mb-corporate-status{display:flex;gap:6px;align-items:center;color:var(--mb-text-2)}',
+    '.mb .mb-corporate-status>[aria-hidden]{flex:none}',
+    '.mb .mb-corporate-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}',
+    '.mb .mb-corporate-toggle,.mb .mb-corporate-actions{display:flex;align-items:center;gap:8px;min-width:0}',
+    '.mb .mb-corporate-toggle>input{margin:0;flex:none}',
+    '.mb .mb-corporate-actions{max-width:100%}',
+    '.mb .mb-corporate-add{margin-top:10px}',
     '.mb .mb-corporate-status[data-route="proxy"]{color:var(--mb-accent-text);background:var(--mb-accent-tint)}',
     '.mb .mb-corporate-status[data-warning="true"]{color:var(--mb-warn-text);background:var(--mb-warn-tint)}',
     '.mb .mb-corporate-editor{display:flex;flex-direction:column;gap:14px}',
@@ -22,10 +27,6 @@ style.add(
     '.mb .mb-corporate-editor [hidden]{display:none}',
   ].join(''),
 );
-
-function field(label, input) {
-  return E('label', { class: 'mb-field' }, [E('span', {}, [label]), input]);
-}
 
 function routeText(enabled) {
   return enabled ? _('Via VPN') : _('Direct, bypass VPN');
@@ -47,6 +48,8 @@ function validationMessage(item) {
       return _('At most 32 corporate tunnels are allowed.');
     case 'dns_no_public_ipv4':
       return _('This hostname has no public IPv4 addresses.');
+    case 'dns_tool_missing':
+      return _('The router is missing bind-dig. Install it or enter a public IPv4 address.');
     case 'dns_unavailable':
       return _('The router’s DNS resolver is unavailable.');
     case 'dns_nxdomain':
@@ -63,6 +66,8 @@ function validationMessage(item) {
 }
 
 function scopedMessage(item, rules) {
+  if (item.code === 'dns_tool_missing') return validationMessage(item);
+
   var rule = rules.find(function (entry) {
     return entry.id === item.id;
   });
@@ -70,14 +75,15 @@ function scopedMessage(item, rules) {
   return (rule ? rule.name + ': ' : '') + validationMessage(item);
 }
 
-function editorField(id, label, input) {
+function editorField(id, label, input, helpText) {
   var error = E('span', { id: id + '-error', class: 'mb-bad', role: 'alert' });
   var caption = E('span', { id: id + '-label' }, [label]);
+  var help = helpText ? E('span', { id: id + '-help', class: 'mb-muted' }, [helpText]) : null;
 
   input.setAttribute('aria-labelledby', caption.id);
-  input.setAttribute('aria-describedby', error.id);
+  input.setAttribute('aria-describedby', help ? help.id + ' ' + error.id : error.id);
 
-  return { input: input, error: error, node: E('label', { class: 'mb-field' }, [caption, input, error]) };
+  return { input: input, error: error, node: E('label', { class: 'mb-field' }, [caption, input, help || '', error]) };
 }
 
 function validCandidate(value, id) {
@@ -124,7 +130,12 @@ function edit(o, rule) {
   var udp = E('input', { type: 'checkbox', checked: original.requires_udp ? '' : null });
   var fields = {
     name: editorField('mb-corp-name', _('Name'), name),
-    address: editorField('mb-corp-address', _('Gateway address'), address),
+    address: editorField(
+      'mb-corp-address',
+      _('Gateway address'),
+      address,
+      _('DNS hostnames require bind-dig on the router, both for Direct and Via VPN.'),
+    ),
     port: editorField('mb-corp-port', _('Port (optional)'), port),
     enabled: editorField('mb-corp-mode', _('Routing mode'), enabled),
     requires_udp: editorField('mb-corp-udp', _('Tunnel requires UDP'), udp),
@@ -311,7 +322,6 @@ return baseclass.extend({
       if (!dirty) removed = [];
       var rows = candidate.corporate_rules.map(function (rule) {
         var policy = (snapshot.effective_policy || {})[rule.id];
-        var icon = E('span');
         var appliedRule = (snapshot.candidate.corporate_rules || []).find(function (item) {
           return item.id === rule.id;
         });
@@ -322,7 +332,6 @@ return baseclass.extend({
           type: 'checkbox',
           checked: rule.enabled ? '' : null,
           disabled: o.readonly ? '' : null,
-          'aria-label': _('Via VPN'),
         });
 
         toggle.addEventListener('change', function () {
@@ -330,62 +339,69 @@ return baseclass.extend({
           o.change(candidate);
         });
 
-        icon.innerHTML = policy && policy.route === 'proxy' ? icons.ARROW : icons.WARN;
+        var verified = !snapshot.runtime_error && !changed && policy;
+        var proxied = verified && snapshot.enabled && policy.route === 'proxy';
+        var warning = verified && snapshot.enabled && rule.enabled && policy.route === 'direct';
+        var statusText = policyText(policy, snapshot.enabled);
+        var icon = null;
+
+        if (snapshot.runtime_error) statusText = _('Routing state could not be verified');
+        else if (changed) statusText = _('Not applied');
+        if (proxied || warning) {
+          icon = E('span', { 'aria-hidden': 'true' });
+          icon.innerHTML = proxied ? icons.ARROW : icons.WARN;
+        }
 
         return E('div', { class: 'mb-corporate-row' }, [
           E('strong', {}, [rule.name]),
           E('span', {}, [rule.address + (rule.port ? ':' + rule.port : '')]),
-          E('span', {}, [routeText(rule.enabled)]),
           E(
             'span',
             {
               class: 'mb-corporate-status',
-              'data-route': policy && policy.route,
-              'data-warning': String(!!(!changed && policy && policy.route === 'direct' && rule.enabled)),
+              'data-route': proxied ? 'proxy' : null,
+              'data-warning': String(!!warning),
             },
-            [
-              icon,
-              snapshot.runtime_error
-                ? _('Routing state could not be verified')
-                : changed
-                  ? _('Not applied')
-                  : policyText(policy, snapshot.enabled),
-            ],
+            [icon || '', E('span', {}, [statusText])],
           ),
           dns ? E('span', { class: status.state === 'ready' ? 'mb-muted' : 'mb-bad' }, [dns]) : '',
           status && status.conflict
             ? E('span', { class: 'mb-bad' }, [_('Overlaps another rule on a gateway IP and port.')])
             : '',
-          field(_('Via VPN'), toggle),
-          E(
-            'button',
-            {
-              type: 'button',
-              class: 'mb-btn',
-              disabled: o.readonly ? '' : null,
-              click: function () {
-                edit(o, rule);
-              },
-            },
-            [_('Edit')],
-          ),
-          E(
-            'button',
-            {
-              type: 'button',
-              class: 'mb-btn',
-              disabled: o.readonly ? '' : null,
-              click: function () {
-                removed.push(rule);
-                candidate.corporate_rules = candidate.corporate_rules.filter(function (item) {
-                  return item.id !== rule.id;
-                });
-                o.change(candidate);
-                notice.show(_('Removed from draft. Discard changes to undo.'), 'info');
-              },
-            },
-            [_('Remove')],
-          ),
+          E('div', { class: 'mb-corporate-controls' }, [
+            E('label', { class: 'mb-corporate-toggle' }, [toggle, E('span', {}, [_('Via VPN')])]),
+            E('div', { class: 'mb-corporate-actions' }, [
+              E(
+                'button',
+                {
+                  type: 'button',
+                  class: 'mb-btn',
+                  disabled: o.readonly ? '' : null,
+                  click: function () {
+                    edit(o, rule);
+                  },
+                },
+                [_('Edit')],
+              ),
+              E(
+                'button',
+                {
+                  type: 'button',
+                  class: 'mb-btn',
+                  disabled: o.readonly ? '' : null,
+                  click: function () {
+                    removed.push(rule);
+                    candidate.corporate_rules = candidate.corporate_rules.filter(function (item) {
+                      return item.id !== rule.id;
+                    });
+                    o.change(candidate);
+                    notice.show(_('Removed from draft. Discard changes to undo.'), 'info');
+                  },
+                },
+                [_('Remove')],
+              ),
+            ]),
+          ]),
         ]);
       });
 
@@ -423,7 +439,7 @@ return baseclass.extend({
           'button',
           {
             type: 'button',
-            class: 'mb-btn',
+            class: 'mb-btn mb-corporate-add',
             disabled: o.readonly ? '' : null,
             click: function () {
               edit(o);

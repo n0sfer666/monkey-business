@@ -8,12 +8,52 @@
 'require view.monkey-business.kit.tabs as tabs';
 'require view.monkey-business.kit.viewbar as viewbar';
 'require view.monkey-business.kit.notify as notice';
+'require view.monkey-business.model.settings as schema';
 'require view.monkey-business.set.sections as sections';
 'require view.monkey-business.set.availability as availabilitySettings';
 
 style.add('set-view', style.MOBILE + '{.mb.mb-set .mb-vbar-acts .mb-btn-primary{padding-left:0;padding-right:0}}');
 
+function dohWarning(res) {
+  if (res && res.error === 'invalid_doh_backup_url') return schema.backupUrlError();
+  if (res && res.error === 'doh_backup_xray_unsupported') return _('Backup DoH requires Xray 26.10.31 or newer.');
+
+  return null;
+}
+
+async function validateDns() {
+  var backup = store.get('dns', 'doh_backup') ?? '';
+  var url = store.get('dns', 'doh_url') ?? '';
+  var res = await api.dnsValidate(backup, url).catch(function () {
+    return null;
+  });
+  var warning = dohWarning(res);
+
+  if (warning) {
+    notice.show(warning, 'warning');
+
+    return false;
+  }
+  // Inputs remain editable during the RPC. Never stage a different DNS draft.
+  if (
+    !res ||
+    res.ok !== true ||
+    res.error ||
+    backup !== (store.get('dns', 'doh_backup') ?? '') ||
+    url !== (store.get('dns', 'doh_url') ?? '')
+  ) {
+    notice.show(_('Could not validate DNS settings. Try again.'), 'warning');
+
+    return false;
+  }
+
+  return true;
+}
+
 function report(res) {
+  var warning = dohWarning(res);
+
+  if (warning) return notice.show(warning, 'warning');
   if (res && res.error) return notice.show(_('Apply failed: ') + res.error, 'warning');
   if (res && res.skipped === 'disabled')
     return notice.show(_('Saved. The VPN is off — settings will apply when you turn it on.'), 'info');
@@ -88,25 +128,25 @@ return view.extend({
       });
   },
 
-  doSave: function () {
-    return store
-      .save()
-      .catch(function (e) {
-        notice.show(_('Save failed: ') + e, 'error');
-      })
-      .then(this.draw.bind(this));
+  doSave: async function () {
+    try {
+      // Save stages UCI changes, which LuCI can later commit from any page.
+      if (await validateDns()) await store.save();
+    } catch (e) {
+      notice.show(_('Save failed: ') + e, 'error');
+    }
+    this.draw();
   },
 
-  doApply: function () {
-    return store
-      .apply()
-      .then(function () {
-        return api.configApply();
-      })
-      .then(report)
-      .catch(function (e) {
-        notice.show(_('Apply failed: ') + e, 'error');
-      })
-      .then(this.draw.bind(this));
+  doApply: async function () {
+    try {
+      if (await validateDns()) {
+        await store.apply();
+        report(await api.configApply());
+      }
+    } catch (e) {
+      notice.show(_('Apply failed: ') + e, 'error');
+    }
+    this.draw();
   },
 });

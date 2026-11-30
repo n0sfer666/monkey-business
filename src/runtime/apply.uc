@@ -16,6 +16,8 @@ import { serverRef } from '../lib/availability.uc';
 import { initial } from '../lib/health.uc';
 import { APPLIED, loadApplied, storeApplied } from './applied.uc';
 import { CONF_DIR, XRAY_CONF, GEO_DIR, GEO_SCRIPT } from './paths.uc';
+import { validateDohBackup } from '../generator/doh-backup.uc';
+import { xrayVersion } from './xray-version.uc';
 
 // Размер, а не только наличие: оборванная закачка оставляет .dat в пару килобайт — проверка
 // на null проходит, а xray потом падает на старте с невнятной ошибкой парсинга гео-базы.
@@ -37,6 +39,8 @@ function applyRuntime(sh) {
 	function applyConfig(jsonStr, intentOn, applied, routing, bridge, runtimeGlobal, transitionHeld) {
 		let token = nonce();
 		let predecessor = loadApplied();
+		let dnsError = validateDohBackup((applied ?? predecessor?.config)?.dns, () => xrayVersion(sh));
+		if (dnsError != null) return dnsError;
 		let g = applied != null ? applied.global : runtimeGlobal || (predecessor != null ? predecessor.config.global : {});
 		function globals(value) {
 			return 'MB_APPLIED_LAN_IFACE=' + sh.shq(value.lan_iface || 'br-lan') +

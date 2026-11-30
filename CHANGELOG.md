@@ -7,6 +7,11 @@
 - Allow exact DNS names in Corporate tunnels and refresh their IPv4 routes automatically.
 - Add an explicit Direct, bypass VPN mode for RDP and other destination-specific exceptions.
 - Keep the editor open with actionable errors until Done successfully updates the routing draft.
+- Add an opt-in daily SD incident journal with 30 local dates, 512 KiB per date and a 16 MiB total limit. Pause writes and cleanup when the clock is unconfirmed; exclude connection and DNS query names.
+- Fix corporate tunnel controls on narrow cards and clarify manual switch outcomes in English and Russian.
+- Add an opt-in Google DoH backup through the VPN and fix an indefinite wait in the health observer.
+- Separate initial `make deploy` from live `make update`; validate and roll back updates without restarting the VPN or network. Require `dig` only for corporate hostname rules.
+- Refresh LuCI’s resource URL version after a successful UI update so a normal browser reload picks up the new files.
 
 ## 0.2.0 — 2026-11-02
 

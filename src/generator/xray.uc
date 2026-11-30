@@ -13,7 +13,8 @@ import { normalizeRules, domainName } from "../lib/corporate.uc";
 import { buildDiagnosticInbound, buildInbound, buildCorporateInbound, buildSocksTestInbound, buildDnsInbound, DNS_INBOUND_PORT } from "./inbounds.uc";
 import { buildProxyOutbound } from "./outbounds.uc";
 import { buildRouting } from "./routing.uc";
-import { buildDns } from "./dns.uc";
+import { buildDns, DOH_PRIMARY_TAG, DOH_BACKUP_TAG } from "./dns.uc";
+import { dohBackupEnabled } from "./doh-backup.uc";
 
 function generate(config) {
 	let g = config.global || {};
@@ -37,8 +38,9 @@ function generate(config) {
 		{ tag: "block", protocol: "blackhole", settings: {} },
 	];
 
+	let backup = dohBackupEnabled(config.dns);
 	let routing = buildRouting(g, config.dns != null ? (config.dns.direct_dns || "77.88.8.8") : null,
-		length(checked.rules));
+		length(checked.rules), backup ? [DOH_PRIMARY_TAG, DOH_BACKUP_TAG] : null);
 
 	// прозрачный DNS: dns-инбаунд -> dns-аутбаунд (резолв через dns-модуль со сплитом).
 	// правило dns-in ставится ПЕРВЫМ, чтобы DNS всегда уходил в dns-out (а не под общие правила).
@@ -67,7 +69,7 @@ function generate(config) {
 	};
 
 	if (config.dns != null)
-		out.dns = buildDns(config.dns, g.local_region || "ru", g.ipv6_block, s);
+		out.dns = buildDns(config.dns, g.local_region || "ru", g.ipv6_block, s, backup);
 
 	return out;
 }

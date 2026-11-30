@@ -15,6 +15,9 @@ msgstr "Корпоративный туннель"
 msgid "Gateway address"
 msgstr "Адрес шлюза"
 
+msgid "DNS hostnames require bind-dig on the router, both for Direct and Via VPN."
+msgstr "Для DNS-имён на роутере нужен пакет bind-dig и при прямой маршрутизации, и при маршрутизации через VPN."
+
 msgid "Routing mode"
 msgstr "Режим маршрутизации"
 
@@ -57,6 +60,9 @@ msgstr "Можно добавить не более 32 корпоративны�
 msgid "This hostname has no public IPv4 addresses."
 msgstr "У этого DNS-имени нет публичных IPv4-адресов."
 
+msgid "The router is missing bind-dig. Install it or enter a public IPv4 address."
+msgstr "На роутере нет пакета bind-dig. Установите его или укажите публичный IPv4-адрес."
+
 msgid "The router’s DNS resolver is unavailable."
 msgstr "DNS-резолвер роутера недоступен."
 
@@ -92,3 +98,102 @@ msgstr "DNS: нет адресов"
 
 msgid "Overlaps another rule on a gateway IP and port."
 msgstr "Пересекается с другим правилом по IP-адресу шлюза и порту."
+
+msgid "Server not switched:"
+msgstr "Сервер не переключён:"
+
+msgid "Subscription not switched:"
+msgstr "Подписка не переключена:"
+
+msgid "Code: %s"
+msgstr "Код: %s"
+
+msgid "Save or discard your changes on the Servers tab."
+msgstr "Сохрани или сбрось изменения на вкладке «Серверы»."
+
+msgid "The selected item is no longer available. Reload the page and select it again."
+msgstr "Выбранный элемент больше недоступен. Обнови страницу и выбери его снова."
+
+msgid "This server is disabled. Enable it on the Servers tab and try again."
+msgstr "Этот сервер выключен. Включи его на вкладке «Серверы» и попробуй снова."
+
+msgid "This server needs the Hysteria client. Install it under Components or choose another server."
+msgstr "Для этого сервера нужен клиент Hysteria. Установи его в разделе «Компоненты» или выбери другой сервер."
+
+msgid "The subscription has expired. Update it or choose another one."
+msgstr "Срок подписки истёк. Обнови её или выбери другую."
+
+msgid "The subscription has run out of data. Update it or choose another one."
+msgstr "В подписке закончился трафик. Обнови её или выбери другую."
+
+msgid "There are no servers to connect to. Add a server or a subscription."
+msgstr "Нет серверов для подключения. Добавь сервер или подписку."
+
+msgid "No servers are eligible. Enable a server or choose an active subscription."
+msgstr "Нет пригодных серверов. Включи сервер или выбери действующую подписку."
+
+msgid "No working server could be confirmed. Try another server or subscription."
+msgstr "Не удалось подтвердить ни один рабочий сервер. Попробуй другой сервер или подписку."
+
+msgid "The server checks ran out of time. Try again or choose another server."
+msgstr "Время на проверку серверов истекло. Попробуй снова или выбери другой сервер."
+
+msgid "The VPN settings are changing or have changed. Wait for the status to refresh, then try again."
+msgstr "Настройки VPN сейчас меняются или уже изменились. Дождись обновления статуса и попробуй снова."
+
+msgid "You don't have access to this action. Sign in to LuCI again or check your permissions."
+msgstr "Нет доступа к этой операции. Войди в LuCI снова или проверь права."
+
+msgid "The selected server “%s” is not in use. The VPN is connected to “%s”."
+msgstr "Выбранный сервер «%s» не используется. VPN подключён к «%s»."
+
+msgid "“%s” is now the active subscription. The VPN is using server “%s” from subscription “%s”."
+msgstr "Активная подписка изменена на „%s“. VPN использует сервер „%s“ из подписки „%s“."
+
+msgid "The server switch was not sent. Reload the page and try again."
+msgstr "Запрос на смену сервера не отправлен. Обнови страницу и попробуй снова."
+
+msgid "The router did not confirm the result. The switch may have completed. Check the current server or subscription on the Dashboard before retrying."
+msgstr "Роутер не подтвердил результат. Переключение могло выполниться. Проверь текущий сервер или подписку на главной странице, прежде чем повторять запрос."
+
+msgid "Two server entries have the same identity. Refresh the list. If the error persists, report the diagnostic code."
+msgstr "Две записи сервера совпадают. Обнови список. Если ошибка повторится, передай код диагностики."
+
+msgid "The router couldn't save the VPN settings. Check that storage has free space and is writable."
+msgstr "Роутер не смог сохранить настройки VPN. Проверь свободное место и доступность диска для записи."
+
+msgid "The GeoIP/GeoSite databases are missing. Choose “Update geo databases” on the Dashboard."
+msgstr "Не найдены базы GeoIP/GeoSite. Нажми «Обновить базы геоданных» на главной странице."
+
+msgid "Xray rejected the VPN settings. Try another server; if the error persists, report the diagnostic code."
+msgstr "Xray отклонил настройки VPN. Попробуй другой сервер; если ошибка повторится, передай код диагностики."
+
+msgid "This installation does not support Hysteria. Choose a different server type."
+msgstr "Эта установка не поддерживает Hysteria. Выбери сервер другого типа."
+
+msgid "The VPN couldn't start with the new settings. Check the VPN status and report the diagnostic code."
+msgstr "VPN не запустился с новыми настройками. Проверь статус VPN и передай код диагностики."
+
+msgid "The router couldn't apply the VPN routes. Check the VPN status and report the diagnostic code."
+msgstr "Не удалось применить маршруты VPN. Проверь статус VPN и передай код диагностики."
+
+msgid "The switch failed, and the router couldn't confirm that the previous settings were restored. Check the VPN status before retrying."
+msgstr "Переключение завершилось с ошибкой, и роутер не подтвердил восстановление прежних настроек. Проверь статус VPN, прежде чем повторять операцию."
+
+msgid "The router reported an internal error. Check the VPN status and report the diagnostic code."
+msgstr "Роутер сообщил о внутренней ошибке. Проверь статус VPN и передай код диагностики."
+
+msgid "Backup DoH"
+msgstr "Резервный DoH"
+
+msgid "Try Google Public DNS through the VPN when the main DoH returns no IP address"
+msgstr "Использовать Google Public DNS через VPN, если основной DoH не вернул IP-адрес"
+
+msgid "Backup DoH requires a regular HTTPS DoH URL other than Google Public DNS."
+msgstr "Для резервного DoH нужен обычный HTTPS-адрес DoH, не относящийся к Google Public DNS."
+
+msgid "Backup DoH requires Xray 26.10.31 or newer."
+msgstr "Для резервного DoH нужен Xray версии 26.10.31 или новее."
+
+msgid "Could not validate DNS settings. Try again."
+msgstr "Не удалось проверить настройки DNS. Повторите попытку."

@@ -43,37 +43,20 @@ The app runs on the router. Two ways to get it there.
 
 ### Option A — deploy over SSH (no packaging)
 
-If ImmortalWrt/OpenWrt is already on the router and you have SSH access, the one-liner is
-`make deploy` — a wrapper (`scripts/deploy.sh`) that runs the local checks first, then deploys
-with device defaults (SSH :22) and keeps your `/etc/config/monkey-business` across re-runs:
+For a **first installation** on OpenWrt/ImmortalWrt, run:
 
 ```sh
 make deploy HOST=root@<router-ip>          # add MB_PASS=… if you don't use an SSH key
 ```
 
-It calls `scripts/deploy-vm.sh` underneath, which you can also run directly:
+For an **existing installation**, use a trusted SSH key and run:
 
 ```sh
-MB_VM_SSH_HOST=root@<router-ip> MB_VM_SSH_PORT=22 MB_VM_SSH_PASS=<password> \
-  sh scripts/deploy-vm.sh
+make update HOST=root@<router-ip>
 ```
 
-```nu
-# nushell
-with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22", MB_VM_SSH_PASS: "<password>" } { sh scripts/deploy-vm.sh }
-```
-
-**With an SSH key** (recommended) — authorize it once (`ssh-copy-id root@<router-ip>`), then just
-omit `MB_VM_SSH_PASS`; your key/agent is used automatically:
-
-```sh
-MB_VM_SSH_HOST=root@<router-ip> MB_VM_SSH_PORT=22 sh scripts/deploy-vm.sh
-```
-
-```nu
-# nushell
-with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22" } { sh scripts/deploy-vm.sh }
-```
+Update runs the local release checks, preserves the live VPN and settings, and
+rolls back on failure. To explicitly turn on SD incident logging, add `DIAGNOSTICS=1`.
 
 `<router-ip>` is your router's LAN address — usually `192.168.1.1` (the private `192.168.x.x` range).
 

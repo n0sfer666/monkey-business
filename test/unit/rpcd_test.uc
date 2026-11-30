@@ -8,6 +8,7 @@ import * as hsel from "../../src/rpcd/select.uc";
 import { routingCheck, setRouting } from "../../src/rpcd/routing.uc";
 import { readfile } from "fs";
 import { findSelected, serverId } from "../../src/lib/subs.uc";
+import { switchResponse } from "../../src/rpcd/switch-errors.uc";
 
 const SUB = readfile("test/fixtures/sub_urilist.txt");
 const SUB_HOPS = readfile("test/fixtures/sub_hop_dupes.txt");
@@ -795,6 +796,123 @@ test("legacy ping explicitly requests API migration", function() {
 
 test("geoUpdate returns status", function() {
 	assertEq(h.geoUpdate(mockCtx(freshState())).status, "ok");
+});
+
+function subscriptionSwitchCtx(st) {
+	let ctx = mockCtx(st);
+	ctx.getSubscriptions = function() { return [ { ".name": "primary" }, { ".name": "reserve" } ]; };
+	ctx.setActiveSub = function(id) {
+		if (id == "primary" && st.restoreFails) return false;
+		st.global.active_sub = id;
+		return true;
+	};
+	ctx.clearAutoswitch = function() {};
+	return ctx;
+}
+
+test("manual subscription switch reports the subscription of the effective server", function() {
+	let st = freshState();
+	st.global.enabled = "1";
+	st.global.active_sub = "primary";
+	st.fetchResult = { body: SUB, userinfo: "" };
+	hsub.subscriptionUpdate(mockCtx(st), {});
+	st.servers[0].sub = "primary";
+	st.servers[1].sub = "reserve";
+	st.probeFail = { [st.servers[1].tag]: true };
+	let res = h.subscriptionSelect(subscriptionSwitchCtx(st), { sub: "reserve" });
+	assertEq([ res.ok, res.active_sub, res.server_sub ], [ true, "reserve", "primary" ]);
+	assertEq(res.server_id, serverId(st.servers[0]));
+});
+
+test("failed subscription restore exposes rollback_failed without changing the old RPC error", function() {
+	let st = freshState();
+	st.global.enabled = "1";
+	st.global.active_sub = "primary";
+	st.fetchResult = { body: SUB, userinfo: "" };
+	hsub.subscriptionUpdate(mockCtx(st), {});
+	st.servers[0].sub = "primary";
+	st.servers[1].sub = "reserve";
+	st.applyErr = "runtime_reload_failed";
+	st.restoreFails = true;
+	let res = switchResponse(h.subscriptionSelect(subscriptionSwitchCtx(st), { sub: "reserve" }));
+	assertEq([ res.error, res.error_code, st.global.active_sub ],
+		[ "runtime_reload_failed", "rollback_failed", "reserve" ]);
+});
+
+test("a thrown subscription apply restores the raw active subscription", function() {
+	let st = freshState();
+	st.global.enabled = "1";
+	st.global.active_sub = "primary";
+	let ctx = subscriptionSwitchCtx(st);
+	ctx.runtimeFence = function() { die("private write failure"); };
+	let res = switchResponse(h.subscriptionSelect(ctx, { sub: "reserve" }));
+	assertEq([ res.error, res.error_code, st.global.active_sub ],
+		[ "internal_error", "internal_error", "primary" ]);
+});
+
+test("subscription rollback checks persisted state and does not overwrite a different choice", function() {
+	for (let row in [
+		[ "throw", "rollback_failed", "reserve", 1 ],
+		[ "not_saved", "rollback_failed", "reserve", 1 ],
+		[ "unreadable", "rollback_failed", "reserve", 0 ],
+		[ "concurrent", "rollback_failed", "newer", 0 ],
+		[ "saved_then_throw", "internal_error", "primary", 1 ],
+	]) {
+		let outcome = row[0];
+		let st = freshState();
+		st.global.enabled = "1";
+		st.global.active_sub = "primary";
+		let ctx = subscriptionSwitchCtx(st);
+		ctx.getPersistedActiveSub = function() {
+			return outcome == "unreadable" ? null : st.global.active_sub;
+		};
+		let setActiveSub = ctx.setActiveSub;
+		let restoreAttempts = 0;
+		ctx.setActiveSub = function(id) {
+			if (id != "primary") return setActiveSub(id);
+			restoreAttempts++;
+			if (outcome == "saved_then_throw") {
+				setActiveSub(id);
+				die("error after restore committed");
+			}
+			if (outcome == "throw") die("restore failed");
+			return true;
+		};
+		ctx.runtimeFence = function() {
+			if (outcome == "concurrent") st.global.active_sub = "newer";
+			die("private write failure");
+		};
+		let res = switchResponse(h.subscriptionSelect(ctx, { sub: "reserve" }));
+		assertEq([ res.error, res.error_code, st.global.active_sub ],
+			[ "internal_error", row[1], row[2] ]);
+		assertEq(restoreAttempts, row[3]);
+	}
+});
+
+test("post-apply housekeeping cannot turn a committed subscription switch into a rejection", function() {
+	let st = freshState();
+	st.global.enabled = "1";
+	st.global.active_sub = "primary";
+	st.fetchResult = { body: SUB, userinfo: "" };
+	hsub.subscriptionUpdate(mockCtx(st), {});
+	st.servers[0].sub = "primary";
+	st.servers[1].sub = "reserve";
+	let ctx = subscriptionSwitchCtx(st);
+	ctx.setSelected = function() { die("legacy selection unavailable"); };
+	ctx.recoveryFence = function() { die("recovery fence unavailable"); };
+	ctx.clearAutoswitch = function() { die("autoswitch marker unavailable"); };
+	let res = switchResponse(h.subscriptionSelect(ctx, { sub: "reserve" }));
+	assertEq([ res.ok, res.active_sub, res.server_sub, res.error, st.global.active_sub ],
+		[ true, "reserve", "reserve", null, "reserve" ]);
+	assert(st.applied != null, "working configuration was committed");
+	res = switchResponse(h.subscriptionSelect(ctx, { sub: "reserve" }));
+	assertEq([ res.ok, res.unchanged, res.error ], [ true, true, null ]);
+});
+
+test("manual errors preserve legacy contract without exposing unknown backend text as a code", function() {
+	let res = switchResponse({ error: "unknown subscription" });
+	assertEq([ res.error, res.error_code ], [ "unknown subscription", "unknown_subscription" ]);
+	assertEq(switchResponse({ error: "https://private.invalid/token" }).error_code, "internal_error");
 });
 
 exit(run());

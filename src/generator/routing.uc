@@ -67,7 +67,7 @@ function modeRules(mode, region, other) {
 	];
 }
 
-function buildRouting(g, directDns, corporate) {
+function buildRouting(g, directDns, corporate, serviceDohTags) {
 	let region = g.local_region || "ru";
 	let mode = g.routing_mode || "bypass-local";
 	// local_region "other": нет geo-категории региона (geosite:other/geoip:other невалидны,
@@ -75,6 +75,8 @@ function buildRouting(g, directDns, corporate) {
 	// private всегда direct, судьба «остального» — по routing_mode.
 	let other = (region == "other");
 	let rules = [];
+	if (serviceDohTags != null)
+		push(rules, { type: "field", inboundTag: serviceDohTags, outboundTag: "proxy" });
 	if (corporate)
 		push(rules, { type: "field", inboundTag: ["corporate-in"], outboundTag: "proxy" });
 

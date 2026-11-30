@@ -1,4 +1,4 @@
-import { normalizeRouting, changedDomainRules, dnsErrors, domainName } from '../lib/corporate.uc';
+import { normalizeRouting, domainName } from '../lib/corporate.uc';
 import { applyRouting } from '../lib/routing-transaction.uc';
 
 function routingGet(ctx) {
@@ -18,10 +18,8 @@ function routingValidate(ctx, args) {
 	}))) {
 		let stored = ctx.routingStored();
 		if (stored.error != null) items = [{ field: 'corporate_rules', code: stored.error }];
-		else {
-			let changed = changedDomainRules(result.candidate.corporate_rules, stored.candidate.corporate_rules, args.rule_id || null);
-			if (length(changed)) items = dnsErrors(changed, ctx.lookupCorporate(changed, addresses));
-		}
+		else items = ctx.validateCorporateDns(result.candidate.corporate_rules,
+			stored.candidate.corporate_rules, addresses, args.rule_id || null).items;
 	}
 	if (length(items)) return { api_version: 2, valid: false, items: items };
 	return { api_version: 2, valid: true, items: [], candidate: result.candidate };

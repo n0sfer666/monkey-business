@@ -11,6 +11,7 @@
 					"server_ping",
 					"geo_status",
 					"hysteria_status",
+					"dns_validate",
 					"routing_check",
 					"routing_get",
 					"routing_validate",

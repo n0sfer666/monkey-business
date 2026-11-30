@@ -14,17 +14,21 @@ import { initial } from '../lib/health.uc';
 import { fingerprint } from './fingerprint.uc';
 import { generateJson } from '../generator/xray.uc';
 import { hysteriaConfigJson, isHysteria } from '../generator/hysteria.uc';
+import { validateDohBackup } from '../generator/doh-backup.uc';
+import { xrayVersion } from './xray-version.uc';
 
 function reconcile(sh, cursor, inherited) {
 	let lock = inherited ? null : acquireMutation();
 	if (!inherited && lock == null) return 'busy';
+	let applied = loadApplied();
+	let dnsError = validateDohBackup(applied?.config.dns, () => xrayVersion(sh));
+	if (dnsError != null) { if (lock != null) lock.close(); return dnsError; }
 	let error = null, guardInstalled = false, priorGuard = lstat(DIR + '/corporate-transition.json') != null;
 	function guard(scopes) { let result = beginTransition(sh, scopes); guardInstalled = result == null; return result; }
 	let files = [XRAY_CONF, '/etc/monkey-business/hysteria.json', APPLIED, SETS, POLICY], before = {};
 	for (let path in files) before[path] = readfile(path);
 	let tmp = DIR + '/reconcile-' + nonce() + '.json';
 	try {
-		let applied = loadApplied();
 		let routing = readRouting(cursor);
 		if (applied == null) error = 'applied_outbound_missing';
 		else if (routing.error != null) error = routing.error;

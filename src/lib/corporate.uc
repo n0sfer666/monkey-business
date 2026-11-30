@@ -35,13 +35,18 @@ function domainName(value) {
 	return name;
 }
 
-function changedDomainRules(rules, previous, id) {
-	let old = {}, changed = [];
-	for (let rule in previous || []) old[rule.id] = rule.address;
-	for (let rule in rules)
-		if ((id == null || id == rule.id) && domainName(rule.address) != null && old[rule.id] != rule.address)
-			push(changed, rule);
-	return changed;
+function domainRuleChanges(rules, previous, id) {
+	let old = {}, resolve = [], check = [];
+	for (let rule in previous || []) old[rule.id] = rule;
+	for (let rule in rules) {
+		if ((id != null && id != rule.id) || domainName(rule.address) == null) continue;
+		let before = old[rule.id];
+		if (before == null || before.address != rule.address) push(resolve, rule);
+		else if (before.name != rule.name || before.port != rule.port ||
+			before.enabled != rule.enabled || before.requires_udp != rule.requires_udp)
+			push(check, rule);
+	}
+	return { resolve, check };
 }
 
 function dnsErrors(rules, answers) {
@@ -228,5 +233,5 @@ function projectRules(rules, policies, dns, now) {
 	return { tuples: values(winners), fallback: fallback, direct_dns: directDns, conflicts: conflicts };
 }
 
-export { publicIpv4, domainName, changedDomainRules, dnsErrors, normalizeRules, normalizeRouting,
+export { publicIpv4, domainName, domainRuleChanges, dnsErrors, normalizeRules, normalizeRouting,
 	matchRule, projectRules };

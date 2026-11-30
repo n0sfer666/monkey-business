@@ -37,6 +37,10 @@ import * as hswitch from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/autoswi
 import * as huri from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/uri.uc';
 import * as hy from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/hysteria.uc';
 import { serverConnect } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/connect.uc';
+import { switchErrorCode, switchResponse } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/switch-errors.uc';
+import { incidentRpc } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/incident-emit.uc';
+import { xrayVersion } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/xray-version.uc';
+import { validateDohBackup } from '/usr/share/rpcd/ucode/lib/monkey-business/generator/doh-backup.uc';
 import { routingCheck, setRouting } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/routing.uc';
 import * as sh from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/shell.uc';
 import { CONFIG, XRAY_CONF } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/paths.uc';
@@ -80,7 +84,7 @@ function buildCtx() {
 			return fingerprint([applied != null ? [applied.generation, applied.epoch] : 'missing',
 				current.get(CONFIG, 'global', 'enabled'), current.get(CONFIG, 'global', 'active_sub'),
 				map(loadServers(current), function(server) { return [serverRef(server), outboundPayload(server), server.disabled]; }), privateJson('/tmp/mb-runtime/intent.json', 4096),
-				networkEpoch(), loadSection(current, 'availability')]);
+				networkEpoch(), loadSection(current, 'availability'), loadSection(current, 'dns')]);
 		},
 		withMutation: function(fn) {
 			if (mutationHeld) return fn();
@@ -97,8 +101,13 @@ function buildCtx() {
 				sprintf('%J', [serverRef(server), outboundPayload(server), server.disabled]);
 		},
 		getGlobal: function() { return loadSection(cursor, 'global'); },
+		getPersistedActiveSub: function() {
+			let global = freshCursor().get_all(CONFIG, 'global');
+			return global != null ? (global.active_sub || '') : null;
+		},
 		getCorporateRules: function() { let r = readRouting(freshCursor()); if (r.error != null) die(r.error); return r.candidate.corporate_rules; },
 		getDns: function() { return loadSection(cursor, 'dns'); },
+		xrayVersion: function() { return xrayVersion(sh); },
 		getAntiDpi: function() { return loadSection(cursor, 'anti_dpi'); },
 		getSubscriptions: function() { return loadSubscriptions(cursor); },
 		getSubscription: function(id) { return findSub(loadSubscriptions(cursor), id); },
@@ -259,6 +268,20 @@ function buildCtx() {
 const availability = availabilityApi(freshCursor);
 function deprecatedPing() { return { api_version: 2, error: 'deprecated', replacement: 'availability_start' }; }
 const orders = serverOrder(freshCursor);
+
+function observedRpc(method, handler, args, switching) {
+	let result;
+	try { result = handler(buildCtx(), args); }
+	catch (e) { result = { error: 'internal_error' }; }
+	if (switching) result = switchResponse(result);
+	if (result?.error != null)
+		incidentRpc(method, switching ? result.error_code : switchErrorCode(result.error));
+	else if (result?.runtime_error != null &&
+		!(method == 'routing_get' && result.runtime_error.error == 'transition_pending'))
+		incidentRpc(method, 'runtime_error');
+	return result;
+}
+
 const methods = {
 	servers_order_get: { call: function() { return orders.get(); } },
 	servers_order_apply: { args: { expected_revision: '', request_id: '', groups: [] }, call: function(req) { return orders.apply(req.args); } },
@@ -267,21 +290,25 @@ const methods = {
 	availability_cancel: { args: { job_id: '' }, call: function(req) { return availability.cancel(req.args); } },
 	availability_settings_get: { call: function() { return availability.settingsGet(); } },
 	availability_settings_apply: { args: { expected_revision: '', targets: [] }, call: function(req) { return availability.settingsApply(req.args); } },
-	routing_get: { call: function() { return hrouting.routingGet(buildCtx()); } },
+	routing_get: { call: function() { return observedRpc('routing_get', hrouting.routingGet); } },
 	routing_validate: { args: { candidate: {}, rule_id: '' }, call: function(req) { return hrouting.routingValidate(buildCtx(), req.args); } },
 	routing_apply: { args: { expected_revision: '', request_id: '', candidate: {} }, call: function(req) { return hrouting.routingApply(buildCtx(), req.args); } },
-	status:               { call: function() { return hstatus.status(buildCtx()); } },
-	servers_list:         { call: function() { return hstatus.serversList(buildCtx()); } },
+	status:               { call: function() { return observedRpc('status', hstatus.status); } },
+	servers_list:         { call: function() { return observedRpc('servers_list', hstatus.serversList); } },
 	servers_ping:         { call: function() { return deprecatedPing(); } },
 	subscription_ping:    { args: { sub: '' }, call: function(req) { return deprecatedPing(); } },
 	server_ping:          { args: { id: '' }, call: function(req) { return deprecatedPing(); } },
 	subscription_update:  { args: { url: '', sub: '' }, call: function(req) { return hsub.subscriptionUpdate(buildCtx(), req.args); } },
 	subscription_add:     { args: { name: '', url: '' }, call: function(req) { return hsub.subscriptionAdd(buildCtx(), req.args); } },
 	subscription_autoswitch: { args: { check: false, deadline: 0 }, call: function(req) { return hswitch.subscriptionAutoswitch(buildCtx(), req.args); } },
-	subscription_select:  { args: { sub: '' }, call: function(req) { return h.subscriptionSelect(buildCtx(), req.args); } },
+	subscription_select:  { args: { sub: '' }, call: function(req) { return observedRpc('subscription_select', h.subscriptionSelect, req.args, true); } },
 	parse_uri:            { args: { uri: '', section: '' }, call: function(req) { return huri.parseServerUri(buildCtx(), req.args); } },
 	server_link:          { args: { section: '' }, call: function(req) { return huri.serverLink(buildCtx(), req.args); } },
-	server_connect:       { args: { id: '', server_ref: {} }, call: function(req) { return serverConnect(buildCtx(), req.args); } },
+	server_connect:       { args: { id: '', server_ref: {} }, call: function(req) { return observedRpc('server_connect', serverConnect, req.args, true); } },
+	dns_validate:         { args: { doh_backup: '', doh_url: '' }, call: function(req) {
+		let error = validateDohBackup(req.args, () => xrayVersion(sh));
+		return error == null ? { ok: true } : { error };
+	} },
 	config_apply:         { args: { deadline: 0 }, call: function(req) { return h.configApply(buildCtx(), req.args); } },
 	service_toggle:       { args: { enabled: false }, call: function(req) { return h.serviceToggle(buildCtx(), req.args); } },
 	geo_update:           { args: { geoip_url: '', geosite_url: '' }, call: function(req) { return h.geoUpdate(buildCtx(), req.args); } },

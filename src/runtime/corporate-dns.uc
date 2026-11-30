@@ -1,10 +1,12 @@
 import { readfile, rmdir, unlink } from 'fs';
-import { domainName } from '../lib/corporate.uc';
+import { domainName, domainRuleChanges, dnsErrors } from '../lib/corporate.uc';
 import { MAX_DIG_OUTPUT, parseDig } from '../lib/corporate-dns.uc';
 import { nonce, privateDirectory } from './private-store.uc';
 
 const ROOT = '/tmp/mb-runtime';
 const MAX_NAMES = 32;
+const DIG_MISSING_EXIT = 69;
+const DIG_CHECK = 'command -v dig >/dev/null 2>&1 || exit ' + DIG_MISSING_EXIT;
 
 function lookupDomains(sh, names, localAddresses) {
 	let answers = {};
@@ -22,8 +24,7 @@ function lookupDomains(sh, names, localAddresses) {
 	let directory = ROOT + '/dns-' + nonce();
 	if (!privateDirectory(directory)) return answers;
 	function run() {
-		let script = ['command -v dig >/dev/null && command -v timeout >/dev/null || exit 127',
-			'umask 077', 'export LC_ALL=C', 'ulimit -f 256 || exit 125'];
+		let script = ['umask 077', 'export LC_ALL=C', 'ulimit -f 256 || exit 125'];
 		// Each child has its own output file and timeout; they all start before the
 		// first wait, and we only wait for PIDs created by this batch. The kernel
 		// file-size limit bounds disk use even if dig cannot return normal output.
@@ -34,9 +35,12 @@ function lookupDomains(sh, names, localAddresses) {
 		}
 		for (let i = 0; i < length(unique); i++)
 			push(script, 'wait "$p' + i + '"; printf "%s\\n" "$?"');
-		let batch = sh.runBounded('exec timeout -k 1 6 sh -c ' + sh.shq(join('\n', script)), MAX_NAMES * 4);
+		let batch = sh.runBounded(DIG_CHECK + '; exec timeout -k 1 6 sh -c ' +
+			sh.shq(join('\n', script)), MAX_NAMES * 4);
 		if (!batch.ok) {
-			if (batch.code == 124 || batch.code == 137)
+			if (batch.code == DIG_MISSING_EXIT)
+				for (let name in unique) answers[name] = { error: 'dns_tool_missing' };
+			else if (batch.code == 124 || batch.code == 137)
 				for (let name in unique) answers[name] = { error: 'dns_timeout' };
 			return;
 		}
@@ -58,4 +62,20 @@ function lookupDomains(sh, names, localAddresses) {
 	return answers;
 }
 
-export { lookupDomains };
+function validateDomains(sh, rules, previous, localAddresses, id) {
+	let changes = domainRuleChanges(rules, previous, id);
+	let answers = length(changes.resolve) ? lookupDomains(sh, map(changes.resolve, function(rule) {
+		return rule.address;
+	}), localAddresses) : {};
+	let items = dnsErrors(changes.resolve, answers);
+	// Same-address edits need the tool, not a new live DNS answer.
+	if (length(changes.check)) {
+		let missing = length(changes.resolve) ? items[0]?.code == 'dns_tool_missing' :
+			sh.runBounded(DIG_CHECK, 0).code == DIG_MISSING_EXIT;
+		if (missing)
+			for (let rule in changes.check) push(items, { id: rule.id, field: 'address', code: 'dns_tool_missing' });
+	}
+	return { answers, items };
+}
+
+export { lookupDomains, validateDomains };

@@ -46,37 +46,20 @@ kill-switch'ем. Такая же проба выбирает сервер пр�
 
 ### Вариант A — деплой по SSH (без сборки пакета)
 
-Если ImmortalWrt/OpenWrt уже стоит на роутере и есть SSH-доступ, команда в одну строку —
-`make deploy`: обёртка (`scripts/deploy.sh`), которая сначала гонит локальные проверки, затем
-деплоит с device-дефолтами (SSH :22) и сохраняет ваш `/etc/config/monkey-business` между запусками:
+Для **первой установки** на OpenWrt/ImmortalWrt:
 
 ```sh
 make deploy HOST=root@<router-ip>          # добавьте MB_PASS=… если без SSH-ключа
 ```
 
-Под капотом вызывается `scripts/deploy-vm.sh` — его можно запустить и напрямую:
+Для **существующей установки** используйте доверенный SSH-ключ:
 
 ```sh
-MB_VM_SSH_HOST=root@<router-ip> MB_VM_SSH_PORT=22 MB_VM_SSH_PASS=<password> \
-  sh scripts/deploy-vm.sh
+make update HOST=root@<router-ip>
 ```
 
-```nu
-# nushell
-with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22", MB_VM_SSH_PASS: "<password>" } { sh scripts/deploy-vm.sh }
-```
-
-**По SSH-ключу** (рекомендуется) — авторизуйте его один раз (`ssh-copy-id root@<router-ip>`), затем
-просто опустите `MB_VM_SSH_PASS`; ключ/ssh-agent подхватятся автоматически:
-
-```sh
-MB_VM_SSH_HOST=root@<router-ip> MB_VM_SSH_PORT=22 sh scripts/deploy-vm.sh
-```
-
-```nu
-# nushell
-with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22" } { sh scripts/deploy-vm.sh }
-```
+Обновление запускает проверки, сохраняет работающий VPN и настройки и
+откатывается при ошибке. Для явного включения журнала на SD добавьте `DIAGNOSTICS=1`.
 
 `<router-ip>` — LAN-адрес роутера, обычно `192.168.1.1` (приватный диапазон `192.168.x.x`).
 

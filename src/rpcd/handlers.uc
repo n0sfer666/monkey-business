@@ -8,6 +8,7 @@
 //   getDns() -> { mode, direct_dns, doh_url }   getAntiDpi() -> { default_fingerprint, xhttp_padding }
 //   getSubscriptions() -> [{ ".name", name, url, used_upload, used_download, total, expire, ... }]
 //   getSubscription(id) -> subscription|null   setActiveSub(id) -> bool (легло ли в UCI)
+//   getPersistedActiveSub() -> string|null (null means the saved choice cannot be read)
 //   setSubscriptionUrl(id, url)   setUserinfo(id, { used_upload, used_download, total, expire })
 //   getAutoswitch() -> { from, reason }|null   setAutoswitch(from, reason)   clearAutoswitch() (tmpfs)
 //   getServers() -> [server, ...]      setServers(arr) -> bool
@@ -30,11 +31,12 @@ import { applyRouting } from "../lib/routing-transaction.uc";
 import { isTrue } from "../lib/val.uc";
 import { validateRules } from "../lib/rules.uc";
 import { generateJson } from "../generator/xray.uc";
+import { validateDohBackup } from "../generator/doh-backup.uc";
 import { selectWorking, listedServers } from "./select.uc";
 import { directBypass } from "../lib/bypass.uc";
 import { isHysteria } from "../generator/hysteria.uc";
 import { prepareHysteria } from "./hysteria.uc";
-import { serverId, activeSubId, selectError } from "../lib/subs.uc";
+import { serverId, serverSub, activeSubId, selectError } from "../lib/subs.uc";
 
 const ROUTING_MODES = ["bypass-local", "gfwlist", "global"];
 const LOCAL_REGIONS = ["ru", "cn", "ir", "other"];
@@ -74,6 +76,8 @@ function noServers(ctx, hint) {
 }
 
 function configApply(ctx, args) {
+	let dnsError = validateDohBackup(ctx.getDns(), ctx.xrayVersion);
+	if (dnsError != null) return { error: dnsError };
 	if (!isTrue(ctx.getGlobal().enabled))
 		return { ok: true, skipped: "disabled" };
 	let deadline = (args != null) ? int(args.deadline) : 0;
@@ -94,11 +98,16 @@ function configApply(ctx, args) {
 		if (hErr != null) return { error: hErr };
 		let applied = genConfig(ctx, sel.server);
 		let jsonStr = generateJson(applied);
-		let err = ctx.applyConfig(jsonStr, false, applied);
+		let err;
+		try { err = ctx.applyConfig(jsonStr, false, applied); }
+		catch (e) { return { error: 'rollback_failed' }; }
 		if (err != null) return { error: err };
-		ctx.setSelected(serverId(sel.server));
-		return { ok: true, server: sel.server.tag, server_id: serverId(sel.server), probed: sel.probed,
-			bytes: length(jsonStr), runtime_fence: ctx.recoveryFence ? ctx.recoveryFence() : null };
+		// The runtime has committed; legacy selection and recovery metadata cannot undo it.
+		try { ctx.setSelected(serverId(sel.server)); } catch (e) {}
+		let recoveryFence = null;
+		try { if (ctx.recoveryFence != null) recoveryFence = ctx.recoveryFence(); } catch (e) {}
+		return { ok: true, server: sel.server.tag, server_id: serverId(sel.server), server_sub: serverSub(sel.server),
+			probed: sel.probed, bytes: length(jsonStr), runtime_fence: recoveryFence };
 	});
 }
 
@@ -110,6 +119,8 @@ function serviceToggle(ctx, args) {
 		if (ctx.stopService() === false) return { enabled: false, error: 'stop_failed' };
 		return { enabled: false };
 	});
+	let dnsError = validateDohBackup(ctx.getDns(), ctx.xrayVersion);
+	if (dnsError != null) return { error: dnsError, enabled: isTrue(ctx.getGlobal().enabled) };
 	let fence = ctx.runtimeFence != null ? ctx.runtimeFence() : null;
 	let sel = selectWorking({ ...ctx, setSelected: function() {} }, ctx.defaultDeadline ? ctx.defaultDeadline() - ctx.applyBudget() : 0);
 	if (sel != null && sel.error != null) return { error: sel.error };
@@ -180,6 +191,27 @@ function setMode(ctx, args) {
 	return res;
 }
 
+function restoreSubscription(ctx, want, prev, res) {
+	let readActiveSub = ctx.getPersistedActiveSub ?? function() { return ctx.getGlobal().active_sub || ""; };
+	let restored;
+	try {
+		restored = mutate(ctx, function() {
+			let current = readActiveSub();
+			if (current == prev) return true;
+			if (current != want) return false;
+			// A write may commit before its caller encounters an I/O error.
+			try { ctx.setActiveSub(prev); } catch (e) {}
+			return readActiveSub() === prev;
+		});
+	} catch (e) {}
+	return restored === true ? res : { ...res, error_code: 'rollback_failed' };
+}
+
+function clearManualAutoswitch(ctx) {
+	// This advisory marker must not make a committed switch look rejected.
+	try { ctx.clearAutoswitch(); } catch (e) {}
+}
+
 function subscriptionSelect(ctx, args) {
 	let want = (args != null) ? args.sub : null;
 	let subs = ctx.getSubscriptions();
@@ -188,19 +220,21 @@ function subscriptionSelect(ctx, args) {
 		return { error: err };
 	let prev = ctx.getGlobal().active_sub || "";
 	if (activeSubId(subs, prev) == want) {
-		ctx.clearAutoswitch();
+		clearManualAutoswitch(ctx);
 		return { ok: true, active_sub: want, unchanged: true };
 	}
-	let prevId = ctx.getSelectedId();
-	if (!ctx.setActiveSub(want))
-		return { error: "could not save the subscription choice (read-only config?)" };
-	let res = configApply(ctx);
-	if (res.error != null) {
-		if (ctx.getGlobal().active_sub == want) ctx.setActiveSub(prev);
-		// A failed installation never changed the applied snapshot or selected ID.
-		return res;
+	let dnsError = validateDohBackup(ctx.getDns(), ctx.xrayVersion);
+	if (dnsError != null) return { error: dnsError };
+	let res;
+	try {
+		if (!ctx.setActiveSub(want))
+			return { error: "could not save the subscription choice (read-only config?)" };
+		res = configApply(ctx);
+	} catch (e) {
+		res = { error: 'internal_error' };
 	}
-	ctx.clearAutoswitch();
+	if (res.error != null) return restoreSubscription(ctx, want, prev, res);
+	clearManualAutoswitch(ctx);
 	res.active_sub = want;
 	return res;
 }

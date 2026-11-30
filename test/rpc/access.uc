@@ -28,6 +28,8 @@ assert(call('monkey-business', 'routing_get', {}, reader)[0] == 0, 'read-only ro
 assert(call('monkey-business', 'routing_apply', {}, reader)[0] != 0, 'read-only mutation accepted');
 let write = call('monkey-business', 'routing_apply', {}, writer);
 assert(write[0] == 0 && write[1].error == 'invalid_request', 'writer routing dispatch positive control failed');
+let dns = call('monkey-business', 'dns_validate', { doh_backup: '0', doh_url: '' }, writer);
+assert(dns[0] == 0 && dns[1].ok, 'writer DNS validation dispatch failed');
 
 for (let method in ['availability_start', 'availability_cancel', 'availability_settings_get', 'availability_settings_apply', 'servers_order_apply', 'check_exit'])
 	assert(call('monkey-business', method, {}, reader)[0] != 0, 'read-only dispatch allowed ' + method);

@@ -4,8 +4,8 @@
 
 var SLOW_SECS = 90;
 
-function mb(method, params) {
-  return rpc.declare({ object: 'monkey-business', method: method, params: params || [] });
+function mb(method, params, reject) {
+  return rpc.declare({ object: 'monkey-business', method: method, params: params || [], reject: reject === true });
 }
 
 function slow(call) {
@@ -26,6 +26,7 @@ return baseclass.extend({
   serviceToggle: slow(mb('service_toggle', ['enabled'])),
   checkExit: mb('check_exit', ['domain']),
   configApply: slow(mb('config_apply')),
+  dnsValidate: mb('dns_validate', ['doh_backup', 'doh_url'], true),
   setMode: mb('set_mode', ['mode', 'region']),
   setRouting: mb('set_routing', ['direct', 'proxy']),
   routingGet: mb('routing_get'),
@@ -44,8 +45,8 @@ return baseclass.extend({
   serverLink: mb('server_link', ['section']),
   subscriptionUpdate: slow(mb('subscription_update', ['sub', 'url'])),
   subscriptionAdd: slow(mb('subscription_add', ['name', 'url'])),
-  subscriptionSelect: slow(mb('subscription_select', ['sub'])),
-  serverConnect: slow(mb('server_connect', ['id', 'server_ref'])),
+  subscriptionSelect: slow(mb('subscription_select', ['sub'], true)),
+  serverConnect: slow(mb('server_connect', ['id', 'server_ref'], true)),
   geoStatus: mb('geo_status'),
   geoUpdate: mb('geo_update', ['geoip_url', 'geosite_url']),
   geoInstall: mb('geo_install', ['which']),

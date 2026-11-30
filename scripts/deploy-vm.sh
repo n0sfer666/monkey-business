@@ -7,18 +7,36 @@
 #   MB_VM_SSH_PASS — пароль для неинтерактивного входа (нужен sshpass). Пусто => спросит пароль.
 #   MB_HTTP_PORT (8090) — порт LuCI для подсказки (актуален для localhost/dev-VM с пробросом QEMU).
 #   MB_LUCI_URL — переопределить итоговую ссылку LuCI явно (иначе выводится из MB_VM_SSH_HOST).
+#   MB_PO2LMO — путь к штатному компилятору LuCI (по умолчанию po2lmo из PATH).
+#   MB_CLOCK_CC — Linux/aarch64 compiler (default aarch64-linux-musl-gcc).
+#   MB_CLOCK_BIN — optional prebuilt Linux/aarch64 incident clock helper.
 set -eu
 
 PORT="${MB_VM_SSH_PORT:-2222}"
 HOST="${MB_VM_SSH_HOST:-root@localhost}"
 PASS="${MB_VM_SSH_PASS:-}"
 HTTP_PORT="${MB_HTTP_PORT:-8090}"
-case "$HOST" in
-	root@localhost|root@127.0.0.1) SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" ;;
-	*) SSH_OPTS="-o StrictHostKeyChecking=yes" ;;
+action="${MB_DEVICE_ACTION:-dev}"
+diagnostics="${MB_UPDATE_DIAGNOSTICS:-}"
+case "$action" in dev|install|update) ;; *) exit 2 ;; esac
+case "$diagnostics" in ''|1) ;; *) echo 'DIAGNOSTICS must be empty or 1' >&2; exit 2 ;; esac
+SSH_OPTS="-o ConnectTimeout=6 -o StrictHostKeyChecking=yes"
+case "$action:$HOST" in
+	dev:root@localhost|dev:root@127.0.0.1)
+		SSH_OPTS="-o ConnectTimeout=6 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" ;;
+	dev:*) echo 'deploy-vm.sh without a device action accepts loopback VMs only' >&2; exit 2 ;;
 esac
+if [ "$action" = update ]; then
+	[ -z "$PASS" ] || { echo 'Update requires an SSH key, not MB_PASS' >&2; exit 2; }
+	SSH_OPTS="$SSH_OPTS -o BatchMode=yes -o PreferredAuthentications=publickey"
+fi
 
 command -v ssh >/dev/null 2>&1 || { echo "ssh required" >&2; exit 1; }
+PO2LMO="${MB_PO2LMO:-po2lmo}"
+command -v "$PO2LMO" >/dev/null 2>&1 || {
+	echo 'po2lmo is required to build the LuCI catalog (set MB_PO2LMO to the OpenWrt SDK host tool).' >&2
+	exit 1
+}
 
 SSH="ssh"
 SCP="scp"
@@ -31,6 +49,17 @@ if [ -n "$PASS" ]; then
 	else
 		echo "warn: MB_VM_SSH_PASS задан, но sshpass не найден — будет интерактивный ввод" >&2
 	fi
+fi
+
+if [ "$action" = install ]; then
+	# Reject a configured or partially installed gateway before any upload.
+	# shellcheck disable=SC2086
+	$SSH $SSH_OPTS -p "$PORT" "$HOST" '
+		if [ -e /etc/config/monkey-business ] || [ -L /etc/config/monkey-business ] ||
+		   [ -e /usr/share/rpcd/ucode/monkey-business.uc ] || [ -L /usr/share/rpcd/ucode/monkey-business.uc ]; then
+			echo "Monkey Business is already installed; use make update HOST=..." >&2
+			exit 2
+		fi'
 fi
 
 # раскрываются в удалённую shell-строку под root -> допускаем только 0/1 (без инъекции)
@@ -50,6 +79,9 @@ cleanup() {
  fi
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 echo ">> assembling install layout"
 
@@ -117,6 +149,24 @@ cpf root/usr/share/monkey-business/firmware/rtl8153b-2.fw \
 chmod 644 "$stage/usr/share/monkey-business/firmware/rtl8153b-2.fw"
 cpf root/etc/init.d/mb-boothealth "$stage/etc/init.d/mb-boothealth"
 chmod 755 "$stage/etc/init.d/mb-boothealth"
+cpf root/etc/init.d/mb-incident-log "$stage/etc/init.d/mb-incident-log"
+cpf root/etc/hotplug.d/iface/95-mb-incident-log "$stage/etc/hotplug.d/iface/95-mb-incident-log"
+cpf root/usr/share/monkey-business/incident-log.uc "$stage/usr/share/monkey-business/incident-log.uc"
+cpf root/usr/share/monkey-business/incident-log-stream.sh "$stage/usr/share/monkey-business/incident-log-stream.sh"
+clock_helper="$stage/usr/share/monkey-business/mb-incident-clock"
+if [ -n "${MB_CLOCK_BIN:-}" ]; then
+	cp "$MB_CLOCK_BIN" "$clock_helper"
+else
+	clock_cc="${MB_CLOCK_CC:-aarch64-linux-musl-gcc}"
+	command -v "$clock_cc" >/dev/null 2>&1 || {
+		echo 'Linux/aarch64 compiler required for the incident clock (set MB_CLOCK_CC or MB_CLOCK_BIN).' >&2
+		exit 1
+	}
+	"$clock_cc" -std=c11 -D_POSIX_C_SOURCE=200809L -O2 -static -s scripts/incident-clock.c -o "$clock_helper"
+fi
+chmod 755 "$stage/etc/init.d/mb-incident-log" "$stage/etc/hotplug.d/iface/95-mb-incident-log" \
+	"$clock_helper" \
+	"$stage/usr/share/monkey-business/incident-log-stream.sh"
 
 # LuCI views + menu + acl
 mkdir -p "$stage/www/luci-static/resources/view/monkey-business"
@@ -126,6 +176,11 @@ cpf luci/root/usr/share/luci/menu.d/luci-app-monkey-business.json \
 	"$stage/usr/share/luci/menu.d/luci-app-monkey-business.json"
 cpf luci/root/usr/share/rpcd/acl.d/luci-app-monkey-business.json \
 	"$stage/usr/share/rpcd/acl.d/luci-app-monkey-business.json"
+mkdir -p "$stage/usr/lib/lua/luci/i18n"
+lmo="$stage/usr/lib/lua/luci/i18n/monkey-business.ru.lmo"
+"$PO2LMO" luci/po/ru/monkey-business.po "$lmo"
+[ -s "$lmo" ] || { echo 'po2lmo did not produce the Russian LuCI catalog' >&2; exit 1; }
+chmod 644 "$lmo"
 
 # COPYFILE_DISABLE=1: macOS tar иначе кладёт AppleDouble-файлы '._*' (resource forks).
 # rpcd-mod-ucode пытается компилировать '._monkey-business.uc' -> syntax error и может подвесить
@@ -143,6 +198,14 @@ for top in "$stage"/*; do
 		*) echo "!! неожиданный каталог в стейдже: ${top##*/} — добавь его в tar" >&2; exit 1 ;;
 	esac
 done
+if [ "$action" = update ]; then
+	rm "$stage/etc/config/monkey-business"
+	rmdir "$stage/etc/config"
+	if [ -n "$(find "$stage" ! -type f ! -type d -print)" ]; then
+		echo 'Unexpected non-regular path in the update package' >&2
+		exit 1
+	fi
+fi
 COPYFILE_DISABLE=1 tar --exclude '.DS_Store' --exclude '._*' -C "$stage" -czf "$tarball" ./etc ./usr ./www
 
 # The only remote cleanup target comes from this validated mktemp result.
@@ -159,11 +222,27 @@ echo ">> copying to $HOST:$PORT"
 # shellcheck disable=SC2086
 $SCP -O $SSH_OPTS -P "$PORT" "$tarball" "$HOST:$remote_stage/archive.tgz"
 
+if [ "$action" = update ]; then
+	unpack_kib=$(du -sk "$stage" | awk '{print $1}')
+	update_stage=$remote_stage
+	# The remote transaction owns the backup; local cleanup cannot discard it
+	# after a disconnect or a failed rollback.
+	remote_stage=''
+	# shellcheck disable=SC2086
+	if $SSH $SSH_OPTS -p "$PORT" "$HOST" "sh -s -- '$update_stage' '$diagnostics' '$unpack_kib'" < scripts/update-remote.sh; then
+		exit 0
+	else
+		rc=$?
+		echo "Update failed. Recovery data, if retained, is under $update_stage on $HOST." >&2
+		exit "$rc"
+	fi
+fi
+
 echo ">> installing files + runtime deps + reloading rpcd"
 # MB_RESPAWN передаётся в удалённый шелл (значение раскрывается ЛОКАЛЬНО), сам скрипт — через
 # stdin-heredoc <<'REMOTE' (без локального раскрытия $ внутри).
 # shellcheck disable=SC2086
-$SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_RESPAWN='$RESPAWN' MB_ALLOW_MISSING='$ALLOW_MISSING' sh -s" <<'REMOTE'
+$SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_DEVICE_ACTION='$action' MB_RESPAWN='$RESPAWN' MB_ALLOW_MISSING='$ALLOW_MISSING' sh -s" <<'REMOTE'
 	set -e
  umask 077
  case "$MB_REMOTE_STAGE" in /tmp/mb-deploy.??????????) ;; *) exit 1 ;; esac
@@ -175,9 +254,90 @@ $SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_RESPAWN='$
  # shellcheck disable=SC2046
  set -- $(LC_ALL=C ls -ldn "$MB_REMOTE_STAGE")
  [ "$#" -ge 4 ] && [ "$1" = drwx------ ] && [ "$3" = 0 ] || exit 1
- trap 'rm -rf "$MB_REMOTE_STAGE"' EXIT
+ install_lock=''
+ cleanup_install() {
+	rm -rf "$MB_REMOTE_STAGE"
+	if [ -n "$install_lock" ]; then rmdir "$install_lock"; fi
+ }
+ trap cleanup_install EXIT
+ trap 'exit 130' INT
+ trap 'exit 143' TERM
+ trap 'exit 129' HUP
+ if [ "$MB_DEVICE_ACTION" = install ]; then
+	mkdir /tmp/mb-first-install.lock || { echo 'Another installation is running' >&2; exit 2; }
+	install_lock=/tmp/mb-first-install.lock
+	if [ -e /etc/config/monkey-business ] || [ -L /etc/config/monkey-business ] ||
+	   [ -e /usr/share/rpcd/ucode/monkey-business.uc ] || [ -L /usr/share/rpcd/ucode/monkey-business.uc ]; then
+		echo 'An installation already exists; use make update for configured gateways.' >&2
+		exit 2
+	fi
+ fi
 	# сохранить пользовательский UCI-конфиг (url/серверы/выбор) между деплоями — как conffile
  tar -tzf "$MB_REMOTE_STAGE/archive.tgz" >/dev/null
+	# Рантайм-зависимости (идемпотентно). REQUIRED — без них система нерабочая, деплой ПАДАЕТ:
+	# молча отдать роутер без xray/tproxy хуже, чем не задеплоить вовсе. curl тоже REQUIRED:
+	# probes.sh/watchdog/failover и socks-фолбэк fetch.sh умеют ТОЛЬКО его — без curl пробы
+	# всегда падают и watchdog зациклится на reconnect/failover.
+	REQUIRED="ucode-mod-uci ucode-mod-fs rpcd-mod-ucode xray-core kmod-nft-tproxy kmod-nft-socket ucode-mod-socket coreutils-timeout conntrack curl flock"
+
+	if command -v apk >/dev/null 2>&1; then PM=apk
+	elif command -v opkg >/dev/null 2>&1; then PM=opkg
+	else PM=""; echo ">> warn: ни apk, ни opkg не найдены — проверь рантайм-зависимости вручную"
+	fi
+
+	pkg_have() {
+		case "$PM" in
+			apk)  apk info -e "$1" >/dev/null 2>&1 ;;
+			opkg) opkg list-installed 2>/dev/null | grep -q "^$1 " ;;
+			*)    return 0 ;;
+		esac
+	}
+	# вывод в файл, а не в /dev/null: причина отказа (нет репо / конфликт / нет места) нужна
+	# на месте — иначе деплой печатает голое «установка не удалась» и диагностировать нечем
+	pkg_add() {
+		case "$PM" in
+			apk)  apk add "$1" >"$MB_REMOTE_STAGE/pkg.log" 2>&1 ;;
+			opkg) opkg install "$1" >"$MB_REMOTE_STAGE/pkg.log" 2>&1 ;;
+			*)    return 1 ;;
+		esac
+	}
+
+	if [ -n "$PM" ]; then
+		# Индекс обновляем ЯВНО: иначе apk тянет его на лету, и недоступность любого репозитория
+		# (напр. kmods) роняет установку целиком — включая пакеты, доступные из других репо.
+		echo ">> refreshing package index ($PM)"
+		pkg_update() {
+			case "$PM" in
+				apk)  apk update >/dev/null 2>&1 ;;
+				opkg) opkg update >/dev/null 2>&1 ;;
+				*)    return 1 ;;
+			esac
+		}
+		if ! pkg_update; then
+			echo "   ! индекс не обновился — установка может не найти пакеты"
+		fi
+
+		# Ставим ПО ОДНОМУ: apk/opkg транзакционны, и один нерезолвимый пакет откатил бы всю
+		# установку разом (так xray-core и не встал из-за битого kmods-индекса).
+		for p in $REQUIRED; do
+			if pkg_have "$p"; then continue; fi
+			echo ">> installing $p"
+			if ! pkg_add "$p"; then
+				echo "   ! $p: установка не удалась"
+				head -n 5 "$MB_REMOTE_STAGE/pkg.log" 2>/dev/null | while read -r l; do echo "     $l"; done
+			fi
+		done
+
+		for p in $REQUIRED; do
+			if ! pkg_have "$p"; then FAILED="${FAILED:-} $p"; fi
+		done
+		if [ -n "${FAILED:-}" ]; then
+			echo "!! КРИТИЧНЫЕ ПАКЕТЫ НЕ УСТАНОВЛЕНЫ:$FAILED" >&2
+			echo "!! без них monkey-business нерабочий (xray не стартует / нет TPROXY)." >&2
+			echo "!! почини сеть/репозитории и повтори деплой; MB_ALLOW_MISSING=1 — продолжить как есть." >&2
+			if [ "${MB_ALLOW_MISSING:-0}" != 1 ]; then exit 1; fi
+		fi
+	fi
 	rm -rf /www/luci-static/resources/view/monkey-business
  if [ -e /etc/config/monkey-business ] || [ -L /etc/config/monkey-business ]; then
   [ -f /etc/config/monkey-business ] && [ ! -L /etc/config/monkey-business ] || exit 1
@@ -194,7 +354,8 @@ $SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_RESPAWN='$
 	# каталогах-контейнерах, которые он создаёт по пути — включая корневой './' -> '/'.
 	# Эти каталоги общесистемные, их нужно вернуть в 0755 root:root безусловно, иначе
 	# после ребута демоны без привилегий не пройдут по пути и роутер встанет без LAN.
-	for d in / /etc /etc/init.d /etc/config /usr /usr/bin /usr/share \
+	for d in / /etc /etc/init.d /etc/config /etc/hotplug.d /etc/hotplug.d/iface /usr /usr/bin /usr/share \
+	         /usr/lib /usr/lib/lua /usr/lib/lua/luci /usr/lib/lua/luci/i18n \
 	         /usr/share/luci /usr/share/luci/menu.d \
 	         /usr/share/rpcd /usr/share/rpcd/ucode /usr/share/rpcd/ucode/lib /usr/share/rpcd/acl.d \
 	         /www /www/luci-static /www/luci-static/resources /www/luci-static/resources/view; do
@@ -206,6 +367,9 @@ $SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_RESPAWN='$
 	# наши собственные пути — рекурсивно
 	for d in /usr/share/rpcd/ucode/monkey-business.uc /usr/share/rpcd/ucode/lib/monkey-business \
 	         /etc/config/monkey-business /etc/init.d/monkey-business /etc/init.d/mb-boothealth \
+	         /etc/init.d/monkey-business-observer \
+	         /etc/init.d/mb-incident-log /etc/hotplug.d/iface/95-mb-incident-log \
+	         /usr/lib/lua/luci/i18n/monkey-business.ru.lmo \
 	         /usr/share/monkey-business \
 	         /www/luci-static/resources/view/monkey-business \
 	         /usr/share/luci/menu.d/luci-app-monkey-business.json \
@@ -272,73 +436,11 @@ $SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_RESPAWN='$
 	/etc/init.d/cron enable >/dev/null 2>&1 || true
 	/etc/init.d/cron restart >/dev/null 2>&1 || true
 
-	# Рантайм-зависимости (идемпотентно). REQUIRED — без них система нерабочая, деплой ПАДАЕТ:
-	# молча отдать роутер без xray/tproxy хуже, чем не задеплоить вовсе. curl тоже REQUIRED:
-	# probes.sh/watchdog/failover и socks-фолбэк fetch.sh умеют ТОЛЬКО его — без curl пробы
-	# всегда падают и watchdog зациклится на reconnect/failover.
-	REQUIRED="ucode-mod-uci ucode-mod-fs rpcd-mod-ucode xray-core kmod-nft-tproxy kmod-nft-socket ucode-mod-socket coreutils-timeout conntrack curl flock bind-dig"
-
-	if command -v apk >/dev/null 2>&1; then PM=apk
-	elif command -v opkg >/dev/null 2>&1; then PM=opkg
-	else PM=""; echo ">> warn: ни apk, ни opkg не найдены — проверь рантайм-зависимости вручную"
-	fi
-
-	pkg_have() {
-		case "$PM" in
-			apk)  apk info -e "$1" >/dev/null 2>&1 ;;
-			opkg) opkg list-installed 2>/dev/null | grep -q "^$1 " ;;
-			*)    return 0 ;;
-		esac
-	}
-	# вывод в файл, а не в /dev/null: причина отказа (нет репо / конфликт / нет места) нужна
-	# на месте — иначе деплой печатает голое «установка не удалась» и диагностировать нечем
-	pkg_add() {
-		case "$PM" in
-			apk)  apk add "$1" >"$MB_REMOTE_STAGE/pkg.log" 2>&1 ;;
-			opkg) opkg install "$1" >"$MB_REMOTE_STAGE/pkg.log" 2>&1 ;;
-			*)    return 1 ;;
-		esac
-	}
-
-	if [ -n "$PM" ]; then
-		# Индекс обновляем ЯВНО: иначе apk тянет его на лету, и недоступность любого репозитория
-		# (напр. kmods) роняет установку целиком — включая пакеты, доступные из других репо.
-		echo ">> refreshing package index ($PM)"
-		pkg_update() {
-			case "$PM" in
-				apk)  apk update >/dev/null 2>&1 ;;
-				opkg) opkg update >/dev/null 2>&1 ;;
-				*)    return 1 ;;
-			esac
-		}
-		if ! pkg_update; then
-			echo "   ! индекс не обновился — установка может не найти пакеты"
-		fi
-
-		# Ставим ПО ОДНОМУ: apk/opkg транзакционны, и один нерезолвимый пакет откатил бы всю
-		# установку разом (так xray-core и не встал из-за битого kmods-индекса).
-		for p in $REQUIRED; do
-			if pkg_have "$p"; then continue; fi
-			echo ">> installing $p"
-			if ! pkg_add "$p"; then
-				echo "   ! $p: установка не удалась"
-				head -n 5 "$MB_REMOTE_STAGE/pkg.log" 2>/dev/null | while read -r l; do echo "     $l"; done
-			fi
-		done
-
-		for p in $REQUIRED; do
-			if ! pkg_have "$p"; then FAILED="${FAILED:-} $p"; fi
-		done
-		if [ -n "${FAILED:-}" ]; then
-			echo "!! КРИТИЧНЫЕ ПАКЕТЫ НЕ УСТАНОВЛЕНЫ:$FAILED" >&2
-			echo "!! без них monkey-business нерабочий (xray не стартует / нет TPROXY)." >&2
-			echo "!! почини сеть/репозитории и повтори деплой; MB_ALLOW_MISSING=1 — продолжить как есть." >&2
-			if [ "${MB_ALLOW_MISSING:-0}" != 1 ]; then exit 1; fi
-		fi
-	fi
 
 	/etc/init.d/monkey-business-observer enable
 	/etc/init.d/monkey-business-observer restart
+	/etc/init.d/mb-incident-log enable
+	/etc/init.d/mb-incident-log restart
 
 	# Прошивка USB-сетевухи: OpenWrt везёт rtl8153b-2 v2, подвешивающую TX-очередь на R2S
 	# (openwrt#22130). Скрипт сам решает, наше ли это железо, и идемпотентен.

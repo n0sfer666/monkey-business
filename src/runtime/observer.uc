@@ -1,7 +1,7 @@
 // The only active-VPN observer. Probes run outside the shared mutation lock.
 import { readfile, lsdir, unlink, rmdir, lstat } from 'fs';
 import * as socket from 'socket';
-import { initial, round, sameContext } from '../lib/health.uc';
+import { initial, round, sameContext, fresh } from '../lib/health.uc';
 import { healthContext } from './health-context.uc';
 import { fingerprint } from './fingerprint.uc';
 import { privateDirectory, privateJson, atomicPrivate, nonce } from './private-store.uc';
@@ -12,18 +12,39 @@ import { corporateRuntime, planPolicy } from './corporate.uc';
 import { monotonic } from './routing-v2.uc';
 import { resetReturnedFlows } from './corporate-conntrack.uc';
 import { projectRules } from '../lib/corporate.uc';
+import { incidentHealth, incidentHealthContext, incidentListener } from './incident-emit.uc';
 const ROOT = '/tmp/mb-runtime';
 function observer(sh, freshCursor) {
 	let corporate = corporateRuntime(sh);
+	let lastListener = null, listenerObserved = false;
+	let invalidated = null;
+	function journalInvalidation(health) {
+		if (health?.measured != null && health.measured != invalidated && fresh(health, monotonic())) {
+			invalidated = health.measured;
+			incidentHealthContext(health.measured);
+		}
+	}
 	function snapshot() { return healthContext(freshCursor); }
 	function tick() {
 		let lock = acquireMutation();
 		if (lock == null) return;
 		let before = snapshot();
-		if (before == null || !before.enabled) { unlink(ROOT + '/health.json'); lock.close(); return; }
+		if (before == null || !before.enabled) {
+			unlink(ROOT + '/health.json');
+			lock.close();
+			if (before != null && before.live == null) {
+				incidentListener(lastListener, null, listenerObserved);
+				lastListener = null;
+				listenerObserved = true;
+			}
+			return;
+		}
 		lock.close();
-		let previous = privateJson(ROOT + '/health.json', 65536);
-		if (previous == null || !sameContext(previous.context, before.context)) previous = initial(before.context);
+		let prior = privateJson(ROOT + '/health.json', 65536), previous = prior;
+		if (prior == null || !sameContext(prior.context, before.context)) {
+			journalInvalidation(prior);
+			previous = initial(before.context);
+		}
 		let sample = { https: 'unknown', udp: 'unknown' }, child = null, slots = null;
 		let directory = ROOT + '/observer/' + nonce(), started = monotonic(), reset = null;
 		if (before.missing) sample = { https: 'failure', udp: 'failure', reason: 'live_engine_missing' };
@@ -49,8 +70,10 @@ function observer(sh, freshCursor) {
 		if (monotonic() - started >= 12 || type(sample) != 'object') sample = { https: 'unknown', udp: 'unknown', reason: 'round_deadline' };
 		lock = acquireMutation();
 		if (lock == null) return;
+		let published = null, listener = null, contextChanged = false;
 		try {
 			let after = snapshot();
+			contextChanged = after != null && after.enabled && !sameContext(before.context, after.context);
 			if (after != null && after.enabled && sameContext(before.context, after.context) &&
 				lstat(ROOT + '/corporate-transition.json') == null && lstat(ROOT + '/startup.json') == null) {
 				let next = round(previous, before.context, sample.https, sample.udp, monotonic());
@@ -74,10 +97,14 @@ function observer(sh, freshCursor) {
 						}
 					} else next.policy_error = error;
 				}
-				atomicPrivate(ROOT + '/health.json', sprintf('%J', next));
+				if (atomicPrivate(ROOT + '/health.json', sprintf('%J', next))) {
+					published = next;
+					listener = after.live;
+				}
 			}
 		} catch (e) { /* A failed method never changes an installed kernel policy. */ }
 		lock.close();
+		if (contextChanged) journalInvalidation(prior);
 		if (reset != null) {
 			let outcome;
 			try {
@@ -112,6 +139,15 @@ function observer(sh, freshCursor) {
 				}
 				lock.close();
 			}
+		}
+		if (published != null) {
+			incidentHealth('https', previous.https.state, published.https.state,
+				published.reason ?? (published.https.state == 'down' ? 'https_probe_failed' : null));
+			incidentHealth('udp', previous.udp.state, published.udp.state,
+				published.reason ?? (published.udp.state == 'down' ? 'udp_probe_failed' : null));
+			incidentListener(lastListener, listener, listenerObserved);
+			lastListener = listener;
+			listenerObserved = true;
 		}
 	}
 	return { tick: tick, snapshot: snapshot };
