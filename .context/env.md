@@ -13,6 +13,12 @@
   `MB_GEO_MIRRORS` — зеркала (дефолт — `DEFAULT_MIRRORS` из `geo.sh`).
 - `MB_FIXTURE` (= `make dev FIXTURE=1`) — засев вариантов UI; `MB_FIXTURE_PORT` — порт HTTP-раздачи
   фикстуры на хосте (дефолт 18099, VM ходит на `10.0.2.2:<порт>`).
+- `MB_PO2LMO` — компилятор каталога LuCI (`po2lmo`); в Homebrew его нет, собирается из
+  `openwrt/luci` `modules/luci-base/src` (`make po2lmo`: po2lmo.c + lib/lmo.c + lib/plural_formula.y
+  через contrib/lemon).
+- `MB_CLOCK_BIN` / `MB_CLOCK_CC` — готовый aarch64-бинарь `mb-incident-clock` или кросс-компилятор
+  для `scripts/incident-clock.c`; бинарь собирается статикой в `alpine:edge --platform linux/arm64`
+  (`apk add gcc musl-dev`).
 
 ## Рантайм на роутере (этап 3+)
 - Секреты (токен подписки VPNON, ключи Reality) хранятся в UCI с правами 0600,
