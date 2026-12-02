@@ -8,7 +8,7 @@
 set -eu
 
 HOST="${MB_HOST:-}"
-[ -n "$HOST" ] || { echo "set MB_HOST=root@<router-ip>  (например root@192.168.1.1)" >&2; exit 2; }
+[ -n "$HOST" ] || { echo "не задан хост: make deploy|update HOST=root@<router-ip> (например HOST=root@192.168.1.1); при прямом запуске скрипта — MB_HOST=root@<router-ip>" >&2; exit 2; }
 action="${1:-install}"
 case "$action" in install|update) ;; *) exit 2 ;; esac
 
