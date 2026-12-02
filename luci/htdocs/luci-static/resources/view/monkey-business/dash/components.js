@@ -85,7 +85,7 @@ return baseclass.extend({
     var geoLink = E(
       'button',
       { type: 'button', class: 'mb-link', 'aria-haspopup': 'dialog', disabled: o.readonly ? '' : null, click: o.onGeo },
-      [_('Update…')],
+      [_('Update')],
     );
     var hyLink = E('button', { type: 'button', class: 'mb-link', disabled: o.readonly ? '' : null });
     var geo = row(_('geo data'), geoLink);

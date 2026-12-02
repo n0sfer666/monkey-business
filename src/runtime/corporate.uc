@@ -44,6 +44,11 @@ function ruleStatuses(rules, policy, now) {
 	}
 	return status;
 }
+function proxyPolicies(rules) {
+	let out = {};
+	for (let rule in rules || []) out[rule.id] = { route: 'proxy' };
+	return out;
+}
 function planPolicy(rules, old, health, enabled, now, manual) {
 	let out = {};
 	for (let rule in rules) {
@@ -101,4 +106,4 @@ function corporateRuntime(sh, io) {
 
 	return { read: read, install: install };
 }
-export { planPolicy, corporateRuntime, policySnapshot, setsSnapshot, retainedDns, ruleStatuses, DIR, POLICY, SETS, LIMIT };
+export { planPolicy, proxyPolicies, corporateRuntime, policySnapshot, setsSnapshot, retainedDns, ruleStatuses, DIR, POLICY, SETS, LIMIT };

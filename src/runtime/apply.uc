@@ -8,7 +8,7 @@ import { listenerOwner, engineIdentities, acceptedOwner } from './engine-listene
 
 import { atomicPrivate, privateJson, nonce } from './private-store.uc';
 import { privateDirectory } from './private-store.uc';
-import { DIR, SETS, POLICY, LIMIT, planPolicy, policySnapshot, setsSnapshot, retainedDns } from './corporate.uc';
+import { DIR, SETS, POLICY, LIMIT, planPolicy, proxyPolicies, policySnapshot, setsSnapshot, retainedDns } from './corporate.uc';
 import { directBypass } from '../lib/bypass.uc';
 import { isTrueByDefault } from '../lib/val.uc';
 import { outboundPayload } from '../lib/outbound.uc';
@@ -108,8 +108,7 @@ function applyRuntime(sh) {
 			sprintf('%J', [serverRef(predecessor.config.server), outboundPayload(predecessor.config.server), predecessor.config.dns, predecessor.config.anti_dpi, predecessor.config.hysteria_credentials]));
 		let priorPolicy = privateJson(POLICY, LIMIT);
 		let oldConfig = predecessor != null ? predecessor.config : { global: g, corporate_rules: [] };
-		let oldPolicies = priorPolicy != null ? priorPolicy.policies : {};
-		if (priorPolicy == null) for (let rule in oldConfig.corporate_rules || []) oldPolicies[rule.id] = { route: 'proxy' };
+		let oldPolicies = priorPolicy != null ? priorPolicy.policies : proxyPolicies(oldConfig.corporate_rules);
 		let rules = applied?.corporate_rules || [], dns = retainedDns(rules, priorPolicy?.dns);
 		let seedPolicies = oldPolicies;
 		if (applied != null) {

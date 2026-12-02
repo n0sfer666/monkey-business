@@ -426,8 +426,10 @@ If the corporate policy snapshot is lost while HTTPS is healthy, recovery runs a
 separate `policy` action: it re-applies the current server without probes or
 reselection, at most once every 600 seconds, and does not reset the ladder. Until
 then the dashboard's Routing panel shows a notice instead of the editor and returns
-by itself once the snapshot is restored. If the current server has since left the
-subscription, the re-apply fails; reconnecting to any server restores the snapshot.
+by itself once the snapshot is restored. **Repair now** in that notice runs the
+same re-apply immediately; the VPN reconnects for a few seconds. If the current
+server has since left the subscription, the re-apply fails; switching to any server
+works without the snapshot and restores it.
 `update-remote` refuses while recovery is active.
 
 Routing Apply retains the actual outbound even if a subscription changed underneath

@@ -134,9 +134,9 @@ test("typed references resolve slash collisions while preserving the legacy reje
  assertEq(result.error, null); assertEq(st.servers[0].address, '4.4.4.4');
 });
 test('atomic connect releases its rollback barrier only after complete restoration', function() {
- let st = state(), calls = [], failRestore = false, failFinish = false, snapshotError = null, locked = false;
+ let st = state(), calls = [], failRestore = false, failFinish = false, snapshotError = null, locked = false, lenient = null;
  let ctx = { ...mockCtx(st), withMutation: function(fn) { locked = true; let result = fn(); locked = false; return result; }, refresh: function() {},
-  runtimeFence: function() { return 'same'; }, routingSnapshot: function() { assert(locked, 'rollback snapshot must be captured under mutation lock'); return { error: snapshotError }; },
+  runtimeFence: function() { return 'same'; }, routingSnapshot: function(allowMissing) { assert(locked, 'rollback snapshot must be captured under mutation lock'); lenient = allowMissing; return { error: snapshotError }; },
   setPriority: function() { push(calls, 'priority'); return true; },
   restoreRouting: function() { push(calls, 'restore'); return failRestore ? 'restore_failed' : null; },
   finishRouting: function() { push(calls, 'finish'); return failFinish ? 'release_failed' : null; } };
@@ -148,8 +148,9 @@ test('atomic connect releases its rollback barrier only after complete restorati
  assertEq(calls, ['priority', 'priority', 'restore']);
  calls = []; failRestore = false; failFinish = true;
  assertEq(serverConnect(ctx, { id: 'a/a2' }).error, 'rollback_failed');
- calls = []; snapshotError = 'policy_snapshot_missing';
- assertEq(serverConnect(ctx, { id: 'a/a2' }).error, 'policy_snapshot_missing');
+ assertEq(lenient, true);
+ calls = []; snapshotError = 'routing_config_invalid';
+ assertEq(serverConnect(ctx, { id: 'a/a2' }).error, 'routing_config_invalid');
  assertEq(calls, []);
 });
 exit(run());

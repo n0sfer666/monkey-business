@@ -5,7 +5,7 @@ import { loadApplied, storeApplied } from './applied.uc';
 import { fingerprint } from './fingerprint.uc';
 import { acquireMutation } from './mutation.uc';
 import { privateDirectory, privateJson, atomicPrivate, nonce } from './private-store.uc';
-import { planPolicy, corporateRuntime, policySnapshot, setsSnapshot, retainedDns, ruleStatuses, DIR, SETS, POLICY } from './corporate.uc';
+import { planPolicy, proxyPolicies, corporateRuntime, policySnapshot, setsSnapshot, retainedDns, ruleStatuses, DIR, SETS, POLICY } from './corporate.uc';
 import { updateDns } from '../lib/corporate-dns.uc';
 import { validateDomains } from './corporate-dns.uc';
 import { readHealth, healthContext } from './health-context.uc';
@@ -29,20 +29,24 @@ function routingRuntime(sh, freshCursor, app, running) {
 	function validate(rules, previous, addresses, id) {
 		return validateDomains(sh, rules, previous, addresses, id);
 	}
-	function snapshot() {
+	function snapshot(lenient) {
 		let cursor = freshCursor();
 		let stored = readRouting(cursor);
 		if (stored.error != null) return stored;
 		let applied = loadApplied();
 		let policy = corporate.read();
-		if (applied != null && isTrue(cursor.get('monkey-business', 'global', 'enabled')) && length(applied.config.corporate_rules || []) && policy == null) return { error: 'policy_snapshot_missing' };
+		let enabled = isTrue(cursor.get('monkey-business', 'global', 'enabled'));
+		let missing = applied != null && enabled && length(applied.config.corporate_rules || []) > 0 && policy == null;
+		if (missing && !lenient) return { error: 'policy_snapshot_missing' };
+		let policies = policy != null ? policy.policies : {};
+		if (missing) policies = proxyPolicies(applied.config.corporate_rules);
 		return { candidate: stored.candidate, revision: fingerprint(stored.candidate),
 			generation: applied != null ? applied.generation : 'missing',
 			runtime: fingerprint(healthContext(freshCursor)),
 			intent: privateJson(DIR + '/intent.json', 4096),
-			enabled: isTrue(cursor.get('monkey-business', 'global', 'enabled')),
+			enabled: enabled,
 			outbound: applied, health: readHealth(freshCursor),
-			policies: policy != null ? policy.policies : {},
+			policies: policies,
 			policy: policy, corporate_status: ruleStatuses(stored.candidate.corporate_rules, policy, monotonic()),
 			runtime_error: privateJson(DIR + '/routing-error.json', 4096) || (lstat(DIR + '/corporate-transition.json') != null ? { error: 'transition_pending' } : null) };
 	}

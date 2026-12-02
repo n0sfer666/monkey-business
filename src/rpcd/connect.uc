@@ -75,7 +75,7 @@ function connectAtomic(ctx, args) {
 	return ctx.withMutation(function() {
 		ctx.refresh();
 		if (ctx.runtimeFence() != fence || sprintf('%J', ctx.getServers()) != sprintf('%J', servers)) return { error: 'runtime_conflict' };
-		let before = ctx.routingSnapshot();
+		let before = ctx.routingSnapshot(true);
 		if (before.error != null) return { error: before.error };
 		let error = targetError(ctx, target, active);
 		if (error != null) return { error: error };

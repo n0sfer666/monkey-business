@@ -26,6 +26,7 @@ return baseclass.extend({
   serviceToggle: slow(mb('service_toggle', ['enabled'])),
   checkExit: mb('check_exit', ['domain']),
   configApply: slow(mb('config_apply')),
+  routingRepair: slow(mb('config_apply', ['deadline', 'keep'])),
   dnsValidate: mb('dns_validate', ['doh_backup', 'doh_url', 'direct_dns', 'direct_dns_backup', 'tproxy_port'], true),
   setMode: mb('set_mode', ['mode', 'region']),
   setRouting: mb('set_routing', ['direct', 'proxy']),
