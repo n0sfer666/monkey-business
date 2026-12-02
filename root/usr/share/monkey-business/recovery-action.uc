@@ -11,7 +11,7 @@ import { incidentRecovery } from '/usr/share/rpcd/ucode/lib/monkey-business/runt
 import { directDnsEnabled } from '/usr/share/rpcd/ucode/lib/monkey-business/generator/direct-dns.uc';
 import { directDnsOwner, guardDirectDns } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/direct-dns.uc';
 let action = ARGV[0];
-if (index(['0', '1', '2', '3', 'retry', 'stop'], action) < 0) exit(1);
+if (index(['0', '1', '2', '3', 'retry', 'stop', 'policy'], action) < 0) exit(1);
 function finish(code, outcome, reason) {
 	incidentRecovery(action, outcome, reason);
 	exit(code);
@@ -44,15 +44,16 @@ if (action == '1') {
 		socket.poll(50);
 	}
 }
-if (action == '2' || action == '3' || action == 'retry') {
+if (action == '2' || action == '3' || action == 'retry' || action == 'policy') {
 	// Candidate probes and all long network waits are outside the mutation lock.
-	let result = sh.runCapture('timeout 90 ubus -t 88 call monkey-business config_apply \'{"deadline":' + (time() + 70) + '}\' 2>/dev/null');
+	let request = sprintf('%J', { deadline: time() + 70, keep: action == 'policy' });
+	let result = sh.runCapture('timeout 90 ubus -t 88 call monkey-business config_apply \'' + request + '\' 2>/dev/null');
 	let application = null;
 	try { application = result.ok ? json(result.out) : null; } catch (e) {}
 	let accepted = application != null && application.ok === true && application.error == null && application.skipped == null;
 	if (!accepted) finish(1, application?.skipped != null ? 'skipped' : 'failed',
 		application?.skipped != null ? 'request_skipped' : 'apply_failed');
-	if (action == '2' || action == 'retry') finish(0, 'applied', 'step_completed');
+	if (action == '2' || action == 'retry' || action == 'policy') finish(0, 'applied', 'step_completed');
 	// A successful candidate installation changes the fence deliberately.
 	if (type(application.runtime_fence) != 'string' || fence() != application.runtime_fence)
 		finish(0, 'skipped', 'context_changed');

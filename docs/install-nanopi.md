@@ -422,6 +422,14 @@ HTTPS failure uses soft restart, hard restart, confirmed failover and full stop/
 down retries back off from 60 to 600 seconds. Corporate fallback is independent of
 this recovery ladder and respects its own return cooldown.
 
+If the corporate policy snapshot is lost while HTTPS is healthy, recovery runs a
+separate `policy` action: it re-applies the current server without probes or
+reselection, at most once every 600 seconds, and does not reset the ladder. Until
+then the dashboard's Routing panel shows a notice instead of the editor and returns
+by itself once the snapshot is restored. If the current server has since left the
+subscription, the re-apply fails; reconnecting to any server restores the snapshot.
+`update-remote` refuses while recovery is active.
+
 Routing Apply retains the actual outbound even if a subscription changed underneath
 it. Boot reconciliation uses that private snapshot and committed routing. The runtime
 requires cgroup v2/`cgroup.kill`, nft socket-cgroup and TPROXY modules, ucode socket/fs/uci,

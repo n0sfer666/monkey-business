@@ -362,6 +362,22 @@ test("protocol is exposed in status and servers list", function() {
 	assertEq(hstatus.status(ctx).protocol, "hysteria2");
 });
 
+test("configApply keep re-applies the current server without probing or reselecting", function() {
+	let st = freshState();
+	st.global.enabled = "1";
+	st.fetchResult = { body: SUB, userinfo: "" };
+	let ctx = mockCtx(st);
+	hsub.subscriptionUpdate(ctx, {});
+	st.selected = serverId(st.servers[1]);
+	st.probeFail = {};
+	for (let s in st.servers) st.probeFail[s.tag] = true;
+	let r = h.configApply(ctx, { keep: true });
+	assertEq([r.ok, r.server, r.probed], [true, st.servers[1].tag, false]);
+	assertEq(st.selected, serverId(st.servers[1]));
+	st.selected = "vanished";
+	assertEq(h.configApply(ctx, { keep: true }).error, "no_current_server");
+});
+
 test("configApply writes the hysteria config for a hy2 server", function() {
 	let st = freshState();
 	st.global.enabled = "1";

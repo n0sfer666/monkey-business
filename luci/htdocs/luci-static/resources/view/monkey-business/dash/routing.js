@@ -6,6 +6,7 @@
 'require view.monkey-business.kit.style as style';
 'require view.monkey-business.model.routing as model';
 'require view.monkey-business.model.routingdraft as routingdraft';
+'require view.monkey-business.model.routingsnapshot as routingsnapshot';
 'require view.monkey-business.dash.corporate as corporate';
 'require view.monkey-business.dash.rules as rules';
 'require view.monkey-business.kit.confirm as confirm';
@@ -64,6 +65,7 @@ return baseclass.extend({
     ]);
     var corporateView;
     var root;
+    var sent = null;
 
     function paint() {
       var candidate = draft.candidate();
@@ -81,8 +83,22 @@ return baseclass.extend({
       paint();
     }
 
+    function appliedText(status) {
+      return status === 'saved_disabled' ? _('Saved: VPN is off') : _('Applied');
+    }
+
+    function settle(next) {
+      var pending = sent;
+
+      sent = null;
+      if (!pending || JSON.stringify(draft.candidate()) !== JSON.stringify(pending.candidate)) return;
+      draft.accept(next);
+      message.textContent = appliedText(pending.status);
+    }
+
     function update(next) {
-      if (!next || next.error || !next.candidate) return;
+      if (!routingsnapshot.usable(next)) return;
+      settle(next);
       snapshot = next;
       draft.observe(next);
       paint();
@@ -140,9 +156,16 @@ return baseclass.extend({
             }
 
             return api.routingGet().then(function (next) {
+              if (!routingsnapshot.usable(next)) {
+                sent = { candidate: payload.candidate, status: result.status };
+                message.textContent = routingsnapshot.problem(next).text;
+
+                return;
+              }
+              sent = null;
               draft.accept(next);
               snapshot = next;
-              message.textContent = result.status === 'saved_disabled' ? _('Saved: VPN is off') : _('Applied');
+              message.textContent = appliedText(result.status);
               paint();
             });
           })

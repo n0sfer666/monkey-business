@@ -39,6 +39,7 @@ import * as hy from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/hysteria.uc'
 import { serverConnect } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/connect.uc';
 import { switchErrorCode, switchResponse } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/switch-errors.uc';
 import { incidentRpc } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/incident-emit.uc';
+import { routineRpcResult } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/incident-vocabulary.uc';
 import { xrayVersion } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/xray-version.uc';
 import { validateDnsProfile } from '/usr/share/rpcd/ucode/lib/monkey-business/generator/direct-dns.uc';
 import { routingCheck, setRouting } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/routing.uc';
@@ -274,10 +275,10 @@ function observedRpc(method, handler, args, switching) {
 	try { result = handler(buildCtx(), args); }
 	catch (e) { result = { error: 'internal_error' }; }
 	if (switching) result = switchResponse(result);
+	if (routineRpcResult(method, result)) return result;
 	if (result?.error != null)
 		incidentRpc(method, switching ? result.error_code : switchErrorCode(result.error));
-	else if (result?.runtime_error != null &&
-		!(method == 'routing_get' && result.runtime_error.error == 'transition_pending'))
+	else if (result?.runtime_error != null)
 		incidentRpc(method, 'runtime_error');
 	return result;
 }
@@ -311,7 +312,7 @@ const methods = {
 			{ ...g, tproxy_port: req.args.tproxy_port || g.tproxy_port });
 		return error == null ? { ok: true } : { error };
 	} },
-	config_apply:         { args: { deadline: 0 }, call: function(req) { return h.configApply(buildCtx(), req.args); } },
+	config_apply:         { args: { deadline: 0, keep: false }, call: function(req) { return h.configApply(buildCtx(), req.args); } },
 	service_toggle:       { args: { enabled: false }, call: function(req) { return h.serviceToggle(buildCtx(), req.args); } },
 	geo_update:           { args: { geoip_url: '', geosite_url: '' }, call: function(req) { return h.geoUpdate(buildCtx(), req.args); } },
 	set_routing:          { args: { direct: '', proxy: '' }, call: function(req) { return setRouting(buildCtx(), req.args); } },

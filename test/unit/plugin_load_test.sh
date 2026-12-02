@@ -66,7 +66,7 @@ if [ -s "$T/err2" ]; then
 	echo "FAIL plugin.dispatch:"
 	cat "$T/err2"
 fi
-eq "plugin.dispatch" "$got" 'array { "deadline": 0 }'
+eq "plugin.dispatch" "$got" 'array { "deadline": 0, "keep": false }'
 
 echo "plugin_load_test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

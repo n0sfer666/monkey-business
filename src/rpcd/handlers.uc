@@ -75,6 +75,12 @@ function noServers(ctx, hint) {
 	return "no servers — " + hint;
 }
 
+function currentServer(ctx) {
+	let server = ctx.getSelectedServer();
+	if (server == null || isTrue(server.disabled)) return { error: 'no_current_server' };
+	return { server: server, probed: false };
+}
+
 function configApply(ctx, args) {
 	let dnsError = validateDnsProfile(ctx.getDns(), ctx.xrayVersion, ctx.localAddresses?.(true), ctx.getGlobal());
 	if (dnsError != null) return { error: dnsError };
@@ -85,7 +91,8 @@ function configApply(ctx, args) {
 	if (deadline > 0 && ctx.now() >= deadline)
 		return { error: "deadline passed before config_apply started" };
 	let fence = ctx.runtimeFence != null ? ctx.runtimeFence() : null;
-	let sel = selectWorking({ ...ctx, setSelected: function() {} }, deadline > 0 && ctx.applyBudget ? deadline - ctx.applyBudget() : deadline);
+	let sel = args?.keep === true ? currentServer(ctx) :
+		selectWorking({ ...ctx, setSelected: function() {} }, deadline > 0 && ctx.applyBudget ? deadline - ctx.applyBudget() : deadline);
 	if (sel != null && sel.error != null) return { error: sel.error };
 	if (sel == null)
 		return { error: noServers(ctx, "add a subscription or a manual server first") };

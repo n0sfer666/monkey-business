@@ -86,6 +86,10 @@
    `selectWorking` выберет другой сервер, не начиная пробу, которая не успеет до дедлайна) → full stop/start (аналог ручного Off/On). На первых трёх kill-switch
    держится. Исчерпали → `init.d stop` (LAN на direct) + backoff-попытки восстановления с failover.
    Решение: `.context/decisions/2026-08-06-recovery-ladder.md`.
+   Потерянный снапшот корпоративной политики (`/tmp/mb-runtime/corporate.json`, observer удаляет его
+   при сбое отката nft) при здоровом HTTPS → действие recovery `policy` (= `config_apply {keep:true}`:
+   переприменяет текущий сервер без проб и перевыбора, переписывает снапшот) не чаще раза в 600 с; до восстановления `routing_get` отдаёт `policy_snapshot_missing`, и
+   дашборд показывает в панели маршрутизации сообщение вместо падения (`dash/routingpanel.js`).
 6. **Железо (LAN):** `eth1` = USB-адаптер RTL8153B (r8152) и единственный член `br-lan`. Пакетная
    прошивка v2 подвешивает TX-очередь (openwrt#22130) → `nicfw.sh` ставит v1 (нужна перезагрузка,
    пинится в sysupgrade.conf), `nicwatch.sh` (cron 1/мин, 2 чтения sysfs) страхует: реагирует только

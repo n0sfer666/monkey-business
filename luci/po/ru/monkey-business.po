@@ -215,3 +215,9 @@ msgstr "Для прямого резерва DNS нужен корректный
 
 msgid "A port required by Direct DNS backup is already in use."
 msgstr "Один из портов, необходимых для прямого резерва DNS, уже занят."
+
+msgid "The router lost its routing state and is restoring it automatically. Routing settings will return here once it is done. If this notice stays longer than 15 minutes, reconnect to a server."
+msgstr "Роутер потерял состояние маршрутизации и восстанавливает его автоматически. Настройки маршрутизации вернутся сюда, когда это закончится. Если сообщение висит дольше 15 минут, переподключитесь к серверу."
+
+msgid "Routing settings couldn't be loaded. Reload the page; if the error persists, report the diagnostic code."
+msgstr "Не удалось загрузить настройки маршрутизации. Перезагрузи страницу; если ошибка повторяется, передай код диагностики."

@@ -11,7 +11,7 @@
 'require view.monkey-business.model.servers as model';
 'require view.monkey-business.dash.status as status';
 'require view.monkey-business.dash.serverlist as serverlist';
-'require view.monkey-business.dash.routing as routing';
+'require view.monkey-business.dash.routingpanel as routing';
 'require view.monkey-business.dash.components as components';
 'require view.monkey-business.dash.geosheet as geosheet';
 

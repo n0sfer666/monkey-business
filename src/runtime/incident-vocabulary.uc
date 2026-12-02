@@ -18,9 +18,9 @@ const SWITCH_CODES = [
 const IFACES = ['wan', 'wan6', 'lan'];
 const STATES = ['unknown', 'up', 'down'];
 const HEALTH_REASONS = ['live_engine_missing', 'observer_method_error', 'round_deadline', 'https_probe_failed', 'udp_probe_failed'];
-const RECOVERY_ACTIONS = ['0', '1', '2', '3', 'retry', 'stop'];
+const RECOVERY_ACTIONS = ['0', '1', '2', '3', 'retry', 'stop', 'policy'];
 const RECOVERY_RESULTS = {
-	attempt: ['https_down', 'confirmed_leak'],
+	attempt: ['https_down', 'confirmed_leak', 'policy_snapshot_missing'],
 	skipped: ['context_changed', 'vpn_disabled', 'no_live_engine', 'request_skipped'],
 	failed: ['spawn_failed', 'lock_unavailable', 'apply_failed', 'service_failed', 'signal_failed', 'helper_failed', 'helper_timeout'],
 	applied: ['step_completed'],
@@ -35,4 +35,10 @@ function rpcCode(method, code) {
 	return oneOf(codes, code) ? code : 'internal_error';
 }
 
-export { SWITCH_CODES, IFACES, STATES, HEALTH_REASONS, RECOVERY_ACTIONS, RECOVERY_RESULTS, oneOf, rpcCode };
+function routineRpcResult(method, result) {
+	return method == 'routing_get' &&
+		(result?.error == 'policy_snapshot_missing' ||
+		(result?.error == null && result?.runtime_error?.error == 'transition_pending'));
+}
+
+export { SWITCH_CODES, IFACES, STATES, HEALTH_REASONS, RECOVERY_ACTIONS, RECOVERY_RESULTS, oneOf, rpcCode, routineRpcResult };
