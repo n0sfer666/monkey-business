@@ -59,7 +59,7 @@ The app needs these packages on the router:
 **First installation: `make deploy`.** From the repo checkout:
 
 ```sh
-npm ci                            # once: ESLint + Prettier for the JS checks
+make setup HOST=root@<router-ip>  # once: Docker images, JS deps, SSH key on the router
 make deploy HOST=root@<router-ip>
 ```
 
@@ -84,9 +84,11 @@ installation, not update. Keep the target in your SSH known hosts.
 it: `191.168.x.x` is a *public* internet address, not your LAN, and will fail with
 `Connection closed … / lost connection`.
 
-The SSH deployment builds the Russian LuCI catalog on the workstation. Put OpenWrt LuCI's
-`po2lmo` (for example, the SDK host tool) on `PATH`, or set `MB_PO2LMO` to its executable path.
-No translation compiler is needed on the router.
+`make setup` needs only Docker Desktop and Apple's command-line tools. It builds the check and
+tool images, installs ESLint/Prettier into `node_modules`, and adds your SSH key to
+`/etc/dropbear/authorized_keys` (asking for the root password once). The Russian LuCI catalog
+(`po2lmo`) and the incident clock helper are built in Docker during deploy. `MB_PO2LMO`,
+`MB_CLOCK_BIN` and `MB_CLOCK_CC` are optional overrides for your own tools.
 
 What this does:
 
@@ -127,8 +129,8 @@ What this does:
 > (`COPYFILE_DISABLE=1`). If you ever copy files to the router by other means, make sure no `._*`
 > end up under `/usr/share/rpcd/ucode/` — rpcd-mod-ucode tries to compile them and errors out.
 
-Prefer key-based SSH over a password if you can (`ssh-copy-id root@<router-ip>`), then omit
-`MB_VM_SSH_PASS`.
+`make setup` installs the SSH key, so deploy and update need no password. Do not use
+`ssh-copy-id`: Dropbear on OpenWrt reads `/etc/dropbear/authorized_keys`, not `~/.ssh`.
 
 Verify the backend is up:
 
@@ -299,7 +301,7 @@ instead of evicting retained history. It pauses both writes and cleanup until th
 confirms its clock. Ordinary `logread` remains available.
 Recording resumes once the kernel reports current clock synchronization. This also works
 when the router was already synchronized before installation. The Linux/aarch64 helper is
-built off-device (`MB_CLOCK_CC` or `MB_CLOCK_BIN` for the SSH installer); it never sets the time.
+built off-device, in Docker by default (`MB_CLOCK_CC` or `MB_CLOCK_BIN` override it); it never sets the time.
 On older BusyBox, a previously confirmed, continuous clock can continue for up to
 8192 seconds between confirmations. A clock step immediately stops both writes and cleanup.
 

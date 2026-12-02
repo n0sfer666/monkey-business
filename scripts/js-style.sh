@@ -3,7 +3,7 @@ set -u
 
 bin=node_modules/.bin
 if [ ! -x "$bin/eslint" ] || [ ! -x "$bin/prettier" ]; then
-	echo "js style: no node_modules, run 'npm ci' on the host"
+	echo "js style: no node_modules, run 'make deps'"
 	exit 1
 fi
 

@@ -41,15 +41,50 @@ order and the first one that actually carries traffic wins.
 
 The app runs on the router. Two ways to get it there.
 
+### From scratch on a Mac
+
+No programming needed: copy each command into **Terminal** (Applications → Utilities), press
+Enter, and wait for it to finish before the next one.
+
+1. Install Apple's command-line tools (a window opens, press **Install**):
+
+   ```sh
+   xcode-select --install
+   ```
+
+2. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it once
+   (the whale icon appears in the menu bar).
+
+3. Download the project and enter its folder:
+
+   ```sh
+   git clone https://github.com/n0sfer666/monkey-business.git
+   cd monkey-business
+   ```
+
+4. Prepare everything and connect to the router (it asks for the router's `root` password once;
+   the characters are not shown while typing):
+
+   ```sh
+   make setup HOST=root@192.168.1.1
+   ```
+
+5. Copy and run the command `make setup` prints at the end: `make deploy HOST=…` for a new
+   router or `make update HOST=…` when Monkey Business is already installed.
+
+If something fails, the message says what to copy and run next. The first run downloads
+Docker images and takes a few minutes; later runs are fast.
+
 ### Option A — deploy over SSH (no packaging)
 
 For a **first installation** on OpenWrt/ImmortalWrt, run:
 
 ```sh
-make deploy HOST=root@<router-ip>          # add MB_PASS=… if you don't use an SSH key
+make setup HOST=root@<router-ip>           # once: Docker images, JS deps, SSH key on the router
+make deploy HOST=root@<router-ip>
 ```
 
-For an **existing installation**, use a trusted SSH key and run:
+For an **existing installation**, run:
 
 ```sh
 make update HOST=root@<router-ip>

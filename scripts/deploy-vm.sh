@@ -7,9 +7,8 @@
 #   MB_VM_SSH_PASS — пароль для неинтерактивного входа (нужен sshpass). Пусто => спросит пароль.
 #   MB_HTTP_PORT (8090) — порт LuCI для подсказки (актуален для localhost/dev-VM с пробросом QEMU).
 #   MB_LUCI_URL — переопределить итоговую ссылку LuCI явно (иначе выводится из MB_VM_SSH_HOST).
-#   MB_PO2LMO — путь к штатному компилятору LuCI (по умолчанию po2lmo из PATH).
-#   MB_CLOCK_CC — Linux/aarch64 compiler (default aarch64-linux-musl-gcc).
-#   MB_CLOCK_BIN — optional prebuilt Linux/aarch64 incident clock helper.
+#   MB_PO2LMO, MB_CLOCK_BIN, MB_CLOCK_CC — необязательно: свои po2lmo и часы инцидентов
+#   (иначе scripts/tools.sh найдёт их сам или соберёт в Docker).
 set -eu
 
 PORT="${MB_VM_SSH_PORT:-2222}"
@@ -32,11 +31,6 @@ if [ "$action" = update ]; then
 fi
 
 command -v ssh >/dev/null 2>&1 || { echo "ssh required" >&2; exit 1; }
-PO2LMO="${MB_PO2LMO:-po2lmo}"
-command -v "$PO2LMO" >/dev/null 2>&1 || {
-	echo 'po2lmo is required to build the LuCI catalog (set MB_PO2LMO to the OpenWrt SDK host tool).' >&2
-	exit 1
-}
 
 SSH="ssh"
 SCP="scp"
@@ -156,16 +150,7 @@ cpf root/etc/hotplug.d/iface/95-mb-incident-log "$stage/etc/hotplug.d/iface/95-m
 cpf root/usr/share/monkey-business/incident-log.uc "$stage/usr/share/monkey-business/incident-log.uc"
 cpf root/usr/share/monkey-business/incident-log-stream.sh "$stage/usr/share/monkey-business/incident-log-stream.sh"
 clock_helper="$stage/usr/share/monkey-business/mb-incident-clock"
-if [ -n "${MB_CLOCK_BIN:-}" ]; then
-	cp "$MB_CLOCK_BIN" "$clock_helper"
-else
-	clock_cc="${MB_CLOCK_CC:-aarch64-linux-musl-gcc}"
-	command -v "$clock_cc" >/dev/null 2>&1 || {
-		echo 'Linux/aarch64 compiler required for the incident clock (set MB_CLOCK_CC or MB_CLOCK_BIN).' >&2
-		exit 1
-	}
-	"$clock_cc" -std=c11 -D_POSIX_C_SOURCE=200809L -O2 -static -s scripts/incident-clock.c -o "$clock_helper"
-fi
+sh scripts/tools.sh clock "$clock_helper"
 chmod 755 "$stage/etc/init.d/mb-incident-log" "$stage/etc/hotplug.d/iface/95-mb-incident-log" \
 	"$clock_helper" \
 	"$stage/usr/share/monkey-business/incident-log-stream.sh"
@@ -180,7 +165,7 @@ cpf luci/root/usr/share/rpcd/acl.d/luci-app-monkey-business.json \
 	"$stage/usr/share/rpcd/acl.d/luci-app-monkey-business.json"
 mkdir -p "$stage/usr/lib/lua/luci/i18n"
 lmo="$stage/usr/lib/lua/luci/i18n/monkey-business.ru.lmo"
-"$PO2LMO" luci/po/ru/monkey-business.po "$lmo"
+sh scripts/tools.sh lmo luci/po/ru/monkey-business.po "$lmo"
 [ -s "$lmo" ] || { echo 'po2lmo did not produce the Russian LuCI catalog' >&2; exit 1; }
 chmod 644 "$lmo"
 

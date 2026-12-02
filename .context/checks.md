@@ -16,8 +16,9 @@
 | Сверка UI с макетом (pixel diff + замер, А.2) | `make ui-diff SCREEN=servers WIDTH=1280` | T3 (стенд, глобальный Playwright; на хосте) |
 | Dev-стенд | `make dev` (поднять) / `make dev FIXTURE=1` (с вариантами UI) / `make dev-down` (погасить и сбросить) / `make dev-ssh` | T2 (нужен qemu, sshpass) |
 
-ESLint и Prettier берутся из `node_modules` (`npm ci` на хосте один раз, нужна сеть); контейнер
-видит их через монтирование `/w`. Нет `node_modules` — `make lint` падает с подсказкой.
+ESLint и Prettier берутся из `node_modules`. `make lint`/`fmt` зависят от `make deps`: нет
+`node_modules/.bin/{eslint,prettier}` — `npm ci` в образе проверок (один раз, нужна сеть); контейнер
+видит их через монтирование `/w`. Первый запуск на новой машине — `make setup HOST=…`.
 
 Перед коммитом минимум: `make lint && make check && make test-unit` зелёные.
 Записать `.claude/.verify-state.json` с актуальным tier/result.

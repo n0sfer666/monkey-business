@@ -15,6 +15,15 @@ IMAGE="${1:?usage: docker-image.sh <image> <dockerfile>}"
 FILE="${2:?usage: docker-image.sh <image> <dockerfile>}"
 STAMP=".make/${IMAGE}.stamp"
 
+command -v docker >/dev/null 2>&1 || {
+	printf '!! Не найден Docker. Установите Docker Desktop: https://www.docker.com/products/docker-desktop/\n   Затем запустите его и повторите команду.\n' >&2
+	exit 1
+}
+docker info >/dev/null 2>&1 || {
+	printf '!! Docker не запущен. Скопируйте и выполните:\n     open -a Docker\n   Дождитесь, пока значок кита перестанет мигать, и повторите команду.\n' >&2
+	exit 1
+}
+
 exists() { [ -n "$(docker images -q "$IMAGE" 2>/dev/null)" ]; }
 
 # Штамп, а не время создания образа: сравнивать RFC3339 из docker inspect в POSIX sh нечем.

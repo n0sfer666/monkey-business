@@ -13,12 +13,14 @@
   `MB_GEO_MIRRORS` — зеркала (дефолт — `DEFAULT_MIRRORS` из `geo.sh`).
 - `MB_FIXTURE` (= `make dev FIXTURE=1`) — засев вариантов UI; `MB_FIXTURE_PORT` — порт HTTP-раздачи
   фикстуры на хосте (дефолт 18099, VM ходит на `10.0.2.2:<порт>`).
-- `MB_PO2LMO` — компилятор каталога LuCI (`po2lmo`); в Homebrew его нет, собирается из
-  `openwrt/luci` `modules/luci-base/src` (`make po2lmo`: po2lmo.c + lib/lmo.c + lib/plural_formula.y
-  через contrib/lemon).
-- `MB_CLOCK_BIN` / `MB_CLOCK_CC` — готовый aarch64-бинарь `mb-incident-clock` или кросс-компилятор
-  для `scripts/incident-clock.c`; бинарь собирается статикой в `alpine:edge --platform linux/arm64`
-  (`apk add gcc musl-dev`).
+- `MB_PO2LMO` — необязательно. Порядок в `scripts/tools.sh lmo`: `MB_PO2LMO` → `po2lmo` в PATH →
+  образ `monkey-business-tools` (`Dockerfile.tools`: po2lmo из `openwrt/luci@<pin>`
+  `modules/luci-base/src`, jsDelivr → raw.githubusercontent; у lemon.c на jsDelivr 403).
+- `MB_CLOCK_BIN` / `MB_CLOCK_CC` — необязательно. Порядок в `scripts/tools.sh clock`: `MB_CLOCK_BIN` →
+  `MB_CLOCK_CC` → `aarch64-linux-musl-gcc` → gcc в образе tools (кэш `.make/tools/mb-incident-clock`,
+  пересборка, если `scripts/incident-clock.c` новее).
+- `MB_HOST`/`MB_PORT`/`MB_PASS` для `make setup` (`scripts/setup.sh`): `MB_PASS` — только
+  неинтерактивные прогоны (sshpass); ключ ищется `~/.ssh/id_{ed25519,ecdsa,rsa}`, иначе создаётся.
 
 ## Рантайм на роутере (этап 3+)
 - Секреты (токен подписки VPNON, ключи Reality) хранятся в UCI с правами 0600,
