@@ -1,11 +1,12 @@
 'use strict';
 'require baseclass';
 'require view.monkey-business.kit.notify as notice';
+'require view.monkey-business.model.suberror as suberror';
 
 return baseclass.extend({
   fetch: function (name, res) {
     if (res && res.error)
-      return notice.show(_('Subscription “%s” update failed: %s').format(name, res.error), 'warning');
+      return notice.show(_('Subscription “%s” update failed: %s').format(name, suberror.text(res.error)), 'warning');
     notice.show(_('Servers fetched for “%s”: %d').format(name, (res && res.added) || 0), 'info');
   },
 

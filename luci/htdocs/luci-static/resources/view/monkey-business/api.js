@@ -46,6 +46,7 @@ return baseclass.extend({
   serverLink: mb('server_link', ['section']),
   subscriptionUpdate: slow(mb('subscription_update', ['sub', 'url'])),
   subscriptionAdd: slow(mb('subscription_add', ['name', 'url'])),
+  subscriptionHwid: mb('subscription_hwid', ['sub', 'send'], true),
   subscriptionSelect: slow(mb('subscription_select', ['sub'], true)),
   serverConnect: slow(mb('server_connect', ['id', 'server_ref'], true)),
   geoStatus: mb('geo_status'),

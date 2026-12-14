@@ -233,3 +233,45 @@ msgstr "Ответ потерян. Обновите страницу, чтобы
 
 msgid "Routing settings couldn't be loaded. Reload the page; if the error persists, report the diagnostic code."
 msgstr "Не удалось загрузить настройки маршрутизации. Перезагрузи страницу; если ошибка повторяется, передай код диагностики."
+
+msgid "Send device ID (HWID)"
+msgstr "Отправлять ID устройства (HWID)"
+
+msgid "The router’s hardware ID is sent with every fetch of this subscription."
+msgstr "Аппаратный ID роутера отправляется при каждой загрузке этой подписки."
+
+msgid "Turned off: the hardware ID is never sent, even if the provider asks for it."
+msgstr "Выключено: аппаратный ID не отправляется, даже если провайдер его запросит."
+
+msgid "Off for now: turns on by itself when the provider asks for the device ID."
+msgstr "Пока выключено: включится само, когда провайдер запросит ID устройства."
+
+msgid "Device ID setting not saved: "
+msgstr "Настройка ID устройства не сохранена: "
+
+msgid "Nothing was saved."
+msgstr "Ничего не сохранено."
+
+msgid "The provider requires the device ID (HWID). Turn on the “HWID” switch of this subscription."
+msgstr "Провайдер требует ID устройства (HWID). Включите переключатель «HWID» у этой подписки."
+
+msgid "The provider rejected this device ID."
+msgstr "Провайдер отклонил этот ID устройства."
+
+msgid "The provider’s device limit is reached. Remove an old device in your provider account."
+msgstr "Достигнут лимит устройств у провайдера. Удалите старое устройство в личном кабинете провайдера."
+
+msgid "The provider requires the device ID (HWID), but this router has no hardware ID to send."
+msgstr "Провайдер требует ID устройства (HWID), но у этого роутера нет аппаратного ID для отправки."
+
+msgid "The provider requires the device ID (HWID), and the test stand never sends it."
+msgstr "Провайдер требует ID устройства (HWID), а тестовый стенд его никогда не отправляет."
+
+msgid "The provider returned placeholder servers instead of real ones."
+msgstr "Провайдер вернул серверы-заглушки вместо настоящих."
+
+msgid "Subscription “%s” update failed: %s"
+msgstr "Не удалось обновить подписку «%s»: %s"
+
+msgid "Couldn't fetch the subscription"
+msgstr "Не удалось загрузить подписку"

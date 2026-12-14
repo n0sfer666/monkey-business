@@ -1,0 +1,34 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { load } = require('./luci');
+
+const se = load('view.monkey-business.model.suberror');
+const CODES = [
+  'hwid_required',
+  'hwid_rejected',
+  'hwid_device_limit',
+  'hwid_unavailable',
+  'hwid_dev',
+  'placeholder_servers',
+];
+
+test('every HWID and placeholder code reads as a sentence, not as the code', () => {
+  for (const code of CODES) {
+    assert.strictEqual(se.known(code), true, code);
+    assert.notStrictEqual(se.text(code), code);
+    assert.match(se.text(code), /\.$/);
+  }
+});
+
+test('hwid_required points at the switch by its visible label', () => {
+  assert.match(se.text('hwid_required'), /“HWID”/);
+});
+
+test('unknown and legacy codes pass through unchanged', () => {
+  assert.strictEqual(se.known('fetch failed'), false);
+  assert.strictEqual(se.text('fetch failed'), 'fetch failed');
+  assert.strictEqual(se.text('subscription_too_large'), 'subscription_too_large');
+  assert.strictEqual(se.known('toString'), false);
+  assert.strictEqual(se.text('constructor'), 'constructor');
+});

@@ -5,6 +5,7 @@
 'require view.monkey-business.kit.reveal as reveal';
 'require view.monkey-business.kit.icons as icons';
 'require view.monkey-business.model.subs as model';
+'require view.monkey-business.model.suberror as suberror';
 
 style.add(
   'subsheet',
@@ -98,6 +99,12 @@ return baseclass.extend({
       Promise.resolve(o.onAdd(name.value.trim() || o.name, url.value.trim()))
         .then(
           function (res) {
+            if (res && suberror.known(res.error))
+              return failed(
+                _("Couldn't fetch the subscription"),
+                '',
+                suberror.text(res.error) + ' ' + _('Nothing was saved.'),
+              );
             if (res && res.error)
               return failed(
                 _("Couldn't fetch the subscription"),
