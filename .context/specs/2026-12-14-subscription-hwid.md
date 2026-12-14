@@ -126,8 +126,12 @@
 | `src/runtime/device-headers.uc` (новый) | os/ver/model/UA + санитизация |
 | `src/runtime/net.uc` | `fetchSubscription(url, opts)` → `{ status, body, userinfo, hwid_headers }`, заголовки в `curl.conf`, без `-f` |
 | `src/parser/placeholder.uc` (новый) | детектор заглушек и HWID-подсказки |
-| `src/rpcd/subscription.uc` | классификация, автовключение, повтор, новые ошибки |
-| `root/usr/share/rpcd/ucode/monkey-business.uc` | ctx: `isDev`, `setSendHwid`, прокидка `send_hwid` |
+| `src/rpcd/sub-fetch.uc` (новый) | классификация, автовключение, один повтор, новые ошибки, `settle` |
+| `src/rpcd/subscription.uc` | вызов `fetchChecked`, `send_hwid` в транзакции списка |
+| `src/runtime/sub-hwid.uc` (новый) | ctx: `deviceHwid`, `fetchSubscription(url, hwid)` |
+| `src/runtime/sub-store.uc` (новый) | ctx: `setSendHwid` (UI), `enableSendHwid` (только из «авто», url не менялся) |
+| `src/runtime/version.uc` (новый) | `VERSION` для UA; lint сверяет с CHANGELOG |
+| `root/usr/share/rpcd/ucode/monkey-business.uc` | спред `subHwidRuntime`/`subStoreRuntime`, `send_hwid` в `storeSubscription`; dev — `getGlobal().dev` |
 | `luci/…/srv/` | тумблер + тексты ошибок |
 | `scripts/dev-env.sh` | `global.dev=1` |
 

@@ -31,7 +31,7 @@
 ```
 
 ## Потоки данных
-1. **Подписка:** URL → `subscription.uc` (auto-detect формата) → нормализованный список серверов → UCI.
+1. **Подписка:** URL → `sub-fetch.uc` (статус, заглушки, HWID: `x-hwid` при `send_hwid`, автовключение и один повтор; спека `specs/2026-12-14-subscription-hwid.md`) → `subscription.uc` (auto-detect формата) → нормализованный список серверов → UCI.
    Тот же путь по расписанию: `subupdate.sh` (cron 1/мин) для каждой секции `subscription` (имена из `uci -X show`, анонимные тоже) при её
    `auto_update=1` раз в её `update_interval` (не чаще 300с) зовёт ubus `subscription_update {sub}`;
    после неудачи пауза 900с. Состояние — в tmpfs (`/tmp/mb-subupdate/<id>`), провал одной подписки
