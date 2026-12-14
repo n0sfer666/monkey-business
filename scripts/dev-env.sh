@@ -73,6 +73,12 @@ deploy() {
 	vm "echo $hash >$MARK"
 }
 
+devflag() {
+	[ "$(vm 'uci -q get monkey-business.global.dev' 2>/dev/null)" = 1 ] && return 0
+	vm 'uci set monkey-business.global.dev=1 && uci commit monkey-business' || die "dev: global.dev=1 не выставился, HWID со стенда уйдёт в панель"
+	echo ">> dev: global.dev=1, HWID со стенда не отправляется"
+}
+
 subscription() {
 	if [ ! -s "$SUB_FILE" ]; then
 		echo ">> подписка: $SUB_FILE нет, пропускаю"
@@ -115,6 +121,7 @@ sh scripts/dev-vm.sh up
 provision
 geo
 deploy
+devflag
 subscription
 fixture
 echo ">> стенд готов: http://localhost:$HTTP_PORT (root/root)"
