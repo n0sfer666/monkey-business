@@ -193,6 +193,10 @@ Override the port with `MB_VM_HTTP_PORT=NNNN make dev` if 8090 is taken
 - **Deploy** runs when the hash of `luci/`, `root/`, `src/`, `scripts/` differs from the one stored in
   the VM (`/etc/mb-dev-deployed`), so re-running `make dev` after a code change redeploys. The hash is
   stored only after the `monkey-business` ubus object shows up.
+- **Dev flag** `monkey-business.global.dev=1` is set before the deploy restarts rpcd and cron on an
+  existing config, and right after the first deploy on a fresh VM, so before any subscription. The stand
+  never sends the device ID (HWID): a provider that requires it fails the fetch with *the test stand
+  never sends it*, and no device slot is taken.
 - **Subscription** is added from `.context/notes/vpnon-sub.local` (override: `MB_VM_SUB_FILE`) if the
   file exists and the VM has none. The URL goes over stdin, never into
   a command line, and is never printed.

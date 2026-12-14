@@ -74,6 +74,7 @@ deploy() {
 }
 
 devflag() {
+	vm '[ -f /etc/config/monkey-business ]' || return 0
 	[ "$(vm 'uci -q get monkey-business.global.dev' 2>/dev/null)" = 1 ] && return 0
 	vm 'uci set monkey-business.global.dev=1 && uci commit monkey-business' || die "dev: global.dev=1 не выставился, HWID со стенда уйдёт в панель"
 	echo ">> dev: global.dev=1, HWID со стенда не отправляется"
@@ -120,6 +121,7 @@ fixture() {
 sh scripts/dev-vm.sh up
 provision
 geo
+devflag
 deploy
 devflag
 subscription
