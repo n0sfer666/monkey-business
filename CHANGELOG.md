@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Send the router's hashed hardware ID (HWID) with a subscription fetch when the provider asks for it, with a per-subscription switch. Placeholder answers no longer replace the server list. Every fetch identifies itself as `monkey-business/<version>`.
 - Add an opt-in Direct DNS backup and keep scoped direct DNS running during VPN recovery and automatic stops.
 - Allow exact DNS names in Corporate tunnels and refresh their IPv4 routes automatically.
 - Add an explicit Direct, bypass VPN mode for RDP and other destination-specific exceptions.

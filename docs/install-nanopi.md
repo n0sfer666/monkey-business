@@ -493,7 +493,7 @@ a name and the URL and fetches at once; a failed fetch leaves nothing behind. Ea
 turns it off (on a phone: a switch and a slider). *Fetch* and *Ping* act on that subscription; the
 trash button deletes it together with its servers after a confirmation (manual servers stay; deleting
 the active one makes the next one active). Edits are staged until *Save & Apply*; a changed URL is
-re-fetched then. *Fetch* and *+ Add subscription* commit pending edits first (*Reset* no longer undoes
+re-fetched then. *Fetch*, *+ Add subscription* and the *HWID* switch commit pending edits first (*Reset* no longer undoes
 them) and block the page until the download ends. An existing single-subscription config keeps
 working as is — no migration.
 
@@ -518,6 +518,15 @@ working as is — no migration.
   marked *auto-off* and skipped when connecting until a later ping succeeds (the results live in
   RAM). hysteria2 (UDP) cannot be TCP-pinged and shows *n/a*. The **Off** column in the Servers
   table excludes a server for good; it is still listed and pinged.
+- **Device ID (HWID).** Some providers (Remnawave with a device limit) return real servers only to
+  clients that send a device ID; without it they answer with placeholder servers or `404`. Each
+  subscription row has a *HWID* switch (on a phone: *Send device ID (HWID)*). It starts off and turns
+  on by itself the first time the provider asks for the ID; the fetch is then repeated once with it.
+  Switched off by hand, it stays off. The ID comes from the router's hardware (device-tree serial,
+  DMI, factory MAC) and is hashed, so the raw serial never leaves the router. Each new ID takes one
+  device slot of the subscription. A placeholder answer never replaces the server list: the fetch
+  fails with a message (*device limit*, *rejected*, *requires the device ID*) and the old servers
+  stay. Every fetch sends `User-Agent: monkey-business/<version>`, with or without the ID.
 
 ### Manual check on the router
 
@@ -596,3 +605,12 @@ id, `<B>` the other one (`uci show monkey-business | grep =subscription`). Turn 
    **Apply priority** saves it for the next connection and leaves the running VPN intact.
    Node field edits use their regular configuration flow. See the
    [user guide](routing-availability.md) for freshness and cancellation rules.
+9. **Device ID (HWID).** Only on the router itself: every new device ID takes a slot of the
+   subscription. Pick a subscription whose provider limits devices and put it in auto mode:
+   `uci -q get monkey-business.<A>.send_hwid` prints nothing; if it prints a value, run
+   `uci -q delete monkey-business.<A>.send_hwid && uci commit monkey-business`. Run *Fetch*.
+   Expect: servers are fetched and the switch is on
+   (`uci get monkey-business.<A>.send_hwid` → `1`), or a *rejected* / *device limit* message with
+   the server list unchanged. A *placeholder servers* message means the provider does not mark its
+   placeholders as HWID ones, so auto mode cannot tell what it wants: turn *HWID* on by hand. Switch *HWID* off and run *Fetch*: expect *requires the device ID*,
+   the list unchanged and `send_hwid` → `0`. Switch it back on.
