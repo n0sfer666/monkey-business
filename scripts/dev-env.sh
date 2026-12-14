@@ -7,7 +7,9 @@ SUB_FILE="${MB_VM_SUB_FILE:-.context/notes/vpnon-sub.local}"
 GEO_CACHE="${MB_GEO_CACHE:-.dev-vm/cache/geo}"
 FIXTURE="${MB_FIXTURE:-0}"
 FIXTURE_PORT="${MB_FIXTURE_PORT:-18099}"
-FIXTURE_HOST="http://10.0.2.2"
+FIXTURE_HOST="https://10.0.2.2"
+FIXTURE_TLS="${MB_FIXTURE_TLS:-.dev-vm/fixture-tls}"
+CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 MARK="/etc/mb-dev-deployed"
 UCODE_ADD='let url = trim(require("fs").stdin.read("line") || ""); let c = require("ubus").connect(null, 90); let r = c ? c.call("monkey-business", "subscription_add", { name: "VPNON", url: url }) : null; print(r == null ? "null" : sprintf("%J", r));'
 
@@ -100,14 +102,17 @@ subscription() {
 fixture() {
 	[ "$FIXTURE" = 1 ] || return 0
 	command -v python3 >/dev/null 2>&1 || die "фикстуре нужен python3"
-	python3 scripts/fixture/serve.py "$FIXTURE_PORT" scripts/fixture/sub.txt &
+	sh scripts/fixture/tls.sh "$FIXTURE_TLS" || die "фикстура: не выпустился тестовый CA"
+	vm "t=\$(mktemp); cat >\$t; grep -qF \"\$(sed -n 2p \$t)\" $CA_BUNDLE || cat \$t >>$CA_BUNDLE; rm -f \$t" <"$FIXTURE_TLS/ca.crt" ||
+		die "фикстура: CA стенда не лёг в $CA_BUNDLE VM"
+	python3 scripts/fixture/serve.py "$FIXTURE_PORT" scripts/fixture/sub.txt "$FIXTURE_TLS/srv.crt" "$FIXTURE_TLS/srv.key" &
 	server=$!
 	trap 'kill "$server" 2>/dev/null || true' EXIT
 	i=0
-	until curl -fsS -m 1 -o /dev/null "http://127.0.0.1:$FIXTURE_PORT/sub" 2>/dev/null; do
-		kill -0 "$server" 2>/dev/null || die "HTTP фикстуры не поднялся: порт $FIXTURE_PORT занят? (MB_FIXTURE_PORT)"
+	until curl -fsS -m 1 --cacert "$FIXTURE_TLS/ca.crt" -o /dev/null "https://127.0.0.1:$FIXTURE_PORT/sub" 2>/dev/null; do
+		kill -0 "$server" 2>/dev/null || die "HTTPS фикстуры не поднялся: порт $FIXTURE_PORT занят? (MB_FIXTURE_PORT)"
 		i=$((i + 1))
-		[ "$i" -lt 20 ] || die "HTTP фикстуры не ответил на :$FIXTURE_PORT"
+		[ "$i" -lt 20 ] || die "HTTPS фикстуры не ответил на :$FIXTURE_PORT"
 		sleep 0.5
 	done
 	kill -0 "$server" 2>/dev/null || die "порт $FIXTURE_PORT занят чужим процессом"

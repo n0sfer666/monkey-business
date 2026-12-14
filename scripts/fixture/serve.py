@@ -1,8 +1,11 @@
+import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 PORT = int(sys.argv[1])
 BODY = open(sys.argv[2], "rb").read()
+CERT = sys.argv[3]
+KEY = sys.argv[4]
 USERINFO = "upload=52613349376; download=1007169241088; total=1099511627776; expire=1806451200"
 
 
@@ -19,4 +22,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+server = HTTPServer(("127.0.0.1", PORT), Handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(CERT, KEY)
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()

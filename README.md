@@ -200,8 +200,10 @@ Override the port with `MB_VM_HTTP_PORT=NNNN make dev` if 8090 is taken
 - **Subscription** is added from `.context/notes/vpnon-sub.local` (override: `MB_VM_SUB_FILE`) if the
   file exists and the VM has none. The URL goes over stdin, never into
   a command line, and is never printed.
-- **Fixture** (`FIXTURE=1`) serves `scripts/fixture/sub.txt` from the host over HTTP (with
-  `subscription-userinfo`) and adds it as the *Fixture* subscription (auto-update off), turns one
+- **Fixture** (`FIXTURE=1`) serves `scripts/fixture/sub.txt` from the host over HTTPS (with
+  `subscription-userinfo`): subscriptions accept `https://` only. The certificate comes from a stand-only
+  test CA (`scripts/fixture/tls.sh`, kept in `.dev-vm/fixture-tls`, reissued after `make dev-down`),
+  trusted only inside the VM. The stand adds it as the *Fixture* subscription (auto-update off), turns one
   server off and adds a manual server (`scripts/fixture/seed.uc`). The unreachable server points at
   `127.0.0.1:9` inside the VM, so it fails regardless of the host network. Re-running re-fetches the
   fixture and adds nothing twice.

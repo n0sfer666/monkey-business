@@ -12,7 +12,8 @@
   `MB_GEO_R2S` — откуда наполнять пустой кэш (дефолт `root@192.168.1.1`, scp по ключу);
   `MB_GEO_MIRRORS` — зеркала (дефолт — `DEFAULT_MIRRORS` из `geo.sh`).
 - `MB_FIXTURE` (= `make dev FIXTURE=1`) — засев вариантов UI; `MB_FIXTURE_PORT` — порт HTTP-раздачи
-  фикстуры на хосте (дефолт 18099, VM ходит на `10.0.2.2:<порт>`).
+  фикстуры на хосте (дефолт 18099, VM ходит на `https://10.0.2.2:<порт>`); `MB_FIXTURE_TLS` — каталог
+  тестового CA и сертификата фикстуры (дефолт `.dev-vm/fixture-tls`, CA дописывается в bundle VM).
 - `MB_PO2LMO` — необязательно. Порядок в `scripts/tools.sh lmo`: `MB_PO2LMO` → `po2lmo` в PATH →
   образ `monkey-business-tools` (`Dockerfile.tools`: po2lmo из `openwrt/luci@<pin>`
   `modules/luci-base/src`, jsDelivr → raw.githubusercontent; у lemon.c на jsDelivr 403).
