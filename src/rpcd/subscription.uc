@@ -1,6 +1,6 @@
 // Подписка: разбор ответа панели и сохранение списка серверов с УЧЁТОМ ручного порядка.
 
-import { parse } from "../parser/subscription.uc";
+import { fetchChecked, settle } from "./sub-fetch.uc";
 import { selectBest } from "./select.uc";
 import { LEGACY_SUB, isManual, serverSub, activeSubId } from "../lib/subs.uc";
 
@@ -115,14 +115,13 @@ function subscriptionUpdate(ctx, args) {
 	if (!validUrl(url))
 		return { error: "invalid subscription url" };
 
-	let resp = ctx.fetchSubscription(url);
-	if (resp == null || resp.body == null)
-		return { error: "fetch failed", kept: length(ctx.getServers()) };
-
-	let res = parse(resp.body);
-	if (length(res.servers) > 2000) return { error: "subscription_too_large", max: 2000 };
+	let got = fetchChecked(ctx, id, sub, url);
+	if (got.error != null)
+		return got;
+	let resp = got.resp, res = got.parsed;
+	if (length(res.servers) > 2000) return settle(ctx, id, sub, got, { error: "subscription_too_large", max: 2000 });
 	if (length(res.servers) == 0)
-		return { error: "no servers parsed", format: res.format, kept: length(ctx.getServers()) };
+		return settle(ctx, id, sub, got, { error: "no servers parsed", format: res.format, kept: length(ctx.getServers()) });
 
 	let publish = function() {
 		if (ctx.refresh != null) ctx.refresh();
@@ -130,18 +129,20 @@ function subscriptionUpdate(ctx, args) {
 		if (current == null || current.url != sub.url) return { error: 'subscription_conflict' };
 		let merged = mergeKeepingOrder(ctx.getServers(), res.servers, id);
 		let info = resp.userinfo != null && resp.userinfo != '' ? parseUserinfo(resp.userinfo) : null;
+		let enable = got.enable != null && current.send_hwid == null ? got.enable : null;
 		if (ctx.storeSubscription != null) {
-			if (!ctx.storeSubscription(id, url, merged, info)) return { error: 'subscription_commit_failed' };
+			if (!ctx.storeSubscription(id, url, merged, info, enable)) return { error: 'subscription_commit_failed' };
 		} else {
 			if (ctx.setServers(merged) === false) return { error: 'subscription_commit_failed' };
 			ctx.setSubscriptionUrl(id, url);
 			if (info != null) ctx.setUserinfo(id, info);
+			if (enable != null) ctx.setSendHwid(id, enable);
 		}
 		// The applied snapshot remains authoritative after provider changes/removals.
 		if (ctx.getSelectedServer() == null) selectBest(ctx);
 		return { format: res.format, added: length(res.servers), errors: res.errors };
 	};
-	return ctx.withMutation != null ? ctx.withMutation(publish) : publish();
+	return settle(ctx, id, sub, got, ctx.withMutation != null ? ctx.withMutation(publish) : publish());
 }
 
 function newSubId(ctx) {

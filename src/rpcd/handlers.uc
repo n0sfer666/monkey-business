@@ -14,7 +14,8 @@
 //   getServers() -> [server, ...]      setServers(arr) -> bool
 //   getSelectedServer() -> server|null   getSelectedId() -> string   setSelected(id) — рантайм-состояние,
 //     НЕ uci-commit
-//   fetchSubscription(url) -> { body, userinfo }|null
+//   fetchSubscription(url, hwid|null) -> { status, body, userinfo, hwid_headers }|null
+//   deviceHwid() -> 32 hex|null   setSendHwid(id, value) -> bool   enableSendHwid(id, url) -> bool
 //   pingServers([server], limitMs) -> [int(ms)|null] (параллельно, тот же порядок)   now() -> int (epoch, сек)
 //   getPings() -> { "<serverId>": { ms } } (tmpfs)   setPings(map)
 //   applyConfig(jsonStr, intentOn?) -> errString|null (валидирует + запускает; intentOn=true обходит

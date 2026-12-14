@@ -153,6 +153,10 @@ reset
 set_resp subscription_update '{ "error": "no servers parsed", "errors": [ "unparseable: vless://11111111-2222-3333@h:443" ] }'
 run 1000
 eq "secret.log" "$(cat "$T/logger.log")" "подписка subscription не обновлена: no servers parsed"
+reset
+set_resp subscription_update '{ "error": "hwid_rejected", "kept": 7 }'
+run 1000
+eq "hwid.log" "$(cat "$T/logger.log")" "подписка subscription не обновлена: hwid_rejected"
 
 # 10. часы прыгнули назад (NTP после загрузки) -> не залипаем до конца эпохи
 reset

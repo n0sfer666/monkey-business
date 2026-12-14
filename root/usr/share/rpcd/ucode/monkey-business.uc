@@ -52,6 +52,8 @@ import { loadPings, storePings } from '/usr/share/rpcd/ucode/lib/monkey-business
 import { loadAutoswitch, storeAutoswitch, clearAutoswitch }
 	from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/autoswitch.uc';
 import { netRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/net.uc';
+import { subHwidRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/sub-hwid.uc';
+import { subStoreRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/sub-store.uc';
 import { applyRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/apply.uc';
 import { hysteriaRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/hysteria.uc';
 
@@ -129,8 +131,9 @@ function buildCtx() {
 			let result = ctx.withMutation(function() { return { ok: storeServers(freshCursor(), servers) }; });
 			ctx.refresh(); return result.ok === true;
 		},
-		storeSubscription: function(id, url, servers, userinfo) {
+		storeSubscription: function(id, url, servers, userinfo, sendHwid) {
 			replaceServers(cursor, servers); cursor.set(CONFIG, id, 'url', url);
+			if (sendHwid != null) cursor.set(CONFIG, id, 'send_hwid', sendHwid);
 			if (userinfo != null) for (let key in ['used_upload', 'used_download', 'total', 'expire']) cursor.set(CONFIG, id, key, userinfo[key] || '');
 			return cursor.commit(CONFIG) === true;
 		},
@@ -177,7 +180,6 @@ function buildCtx() {
 		getAutoswitch: function() { return loadAutoswitch(); },
 		setAutoswitch: function(from, reason) { storeAutoswitch(from, reason); },
 		clearAutoswitch: function() { clearAutoswitch(); },
-		fetchSubscription: function(url) { return net.fetchSubscription(url); },
 		getPings: function() { return {}; },
 		availabilityRecords: function() { return availabilityCache(loadServers(freshCursor()), availabilitySettings(freshCursor).get()); },
 		healthStatus: function() { return publicHealth(freshCursor); },
@@ -262,6 +264,8 @@ function buildCtx() {
 		},
 		geoStatus: function() { return app.geoStatus(); },
 		geoInstall: function(which) { return app.geoInstall(which); },
+		...subHwidRuntime(sh, net),
+		...subStoreRuntime(freshCursor, function() { return ctx; }),
 	};
 	return { ...ctx, ...routingRuntime(sh, freshCursor, app, ctx.serviceRunning) };
 }

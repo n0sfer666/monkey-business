@@ -18,7 +18,7 @@ function state() {
 
 test("subscriptionAdd creates the subscription with its servers and returns its id", function() {
 	let st = state();
-	st.fetched[URL] = { body: BODY, userinfo: "upload=1; download=2; total=30; expire=40" };
+	st.fetched[URL] = { status: 200, body: BODY, userinfo: "upload=1; download=2; total=30; expire=40" };
 	let r = hsub.subscriptionAdd(mockCtx(st), { name: " Reserve ", url: " " + URL + " " });
 	assertEq(r.sub, "sub_0badc0de");
 	assertEq(r.added, 1);
@@ -43,7 +43,7 @@ test("subscriptionAdd leaves nothing behind when the fetch fails", function() {
 
 test("subscriptionAdd leaves nothing behind when no servers are parsed", function() {
 	let st = state();
-	st.fetched[URL] = { body: "garbage", userinfo: "total=1" };
+	st.fetched[URL] = { status: 200, body: "garbage", userinfo: "total=1" };
 	assertEq(hsub.subscriptionAdd(mockCtx(st), { name: "Reserve", url: URL }).error, "no servers parsed");
 	assertEq(ids(st), [ "a" ]);
 	assertEq(st.userinfo, {});
@@ -63,7 +63,7 @@ test("subscriptionAdd retries a taken id and names an unnamed subscription", fun
 	let st = state();
 	push(st.subs, sub("sub_11111111"));
 	st.hex = [ "11111111", "22222222" ];
-	st.fetched[URL] = { body: BODY, userinfo: "" };
+	st.fetched[URL] = { status: 200, body: BODY, userinfo: "" };
 	let r = hsub.subscriptionAdd(mockCtx(st), { url: URL });
 	assertEq(r.sub, "sub_22222222");
 	assertEq(st.subs[2].name, "Subscription");
@@ -71,7 +71,7 @@ test("subscriptionAdd retries a taken id and names an unnamed subscription", fun
 
 test("subscriptionAdd makes the new one active when the active one is empty", function() {
 	let st = mkState([ manual("m1", "1.0.0.9") ], [ sub("subscription", { url: "" }) ], "subscription");
-	st.fetched[URL] = { body: BODY, userinfo: "" };
+	st.fetched[URL] = { status: 200, body: BODY, userinfo: "" };
 	st.hex = [ "0badc0de" ];
 	let r = hsub.subscriptionAdd(mockCtx(st), { name: "Main", url: URL });
 	assertEq(r.active_sub, "sub_0badc0de");
@@ -81,7 +81,7 @@ test("subscriptionAdd makes the new one active when the active one is empty", fu
 
 test("subscriptionAdd keeps the empty active one when switching fails", function() {
 	let st = mkState([], [ sub("subscription", { url: "" }) ], "subscription");
-	st.fetched[URL] = { body: BODY, userinfo: "" };
+	st.fetched[URL] = { status: 200, body: BODY, userinfo: "" };
 	st.hex = [ "0badc0de" ];
 	st.setFail = true;
 	let r = hsub.subscriptionAdd(mockCtx(st), { name: "Main", url: URL });
@@ -91,7 +91,7 @@ test("subscriptionAdd keeps the empty active one when switching fails", function
 
 test("subscriptionAdd keeps a non-empty active one", function() {
 	let st = mkState([], [ sub("main", { url: "https://a.example/s" }) ], "main");
-	st.fetched[URL] = { body: BODY, userinfo: "" };
+	st.fetched[URL] = { status: 200, body: BODY, userinfo: "" };
 	st.hex = [ "0badc0de" ];
 	let r = hsub.subscriptionAdd(mockCtx(st), { name: "Second", url: URL });
 	assertEq(r.active_sub, null);
@@ -109,18 +109,18 @@ test("subscriptionAdd keeps the empty active one when the fetch fails", function
 
 test("subscriptionAdd strips control characters and caps the name", function() {
 	let st = state();
-	st.fetched[URL] = { body: BODY, userinfo: "" };
+	st.fetched[URL] = { status: 200, body: BODY, userinfo: "" };
 	hsub.subscriptionAdd(mockCtx(st), { name: "Re\nser\tve", url: URL });
 	assertEq(st.subs[1].name, "Reserve");
 	let long = state();
-	long.fetched[URL] = { body: BODY, userinfo: "" };
+	long.fetched[URL] = { status: 200, body: BODY, userinfo: "" };
 	hsub.subscriptionAdd(mockCtx(long), { name: sprintf("%070d", 1), url: URL });
 	assertEq(length(long.subs[1].name), 64);
 });
 
 test("subscription urls are checked case-insensitively on add and update", function() {
 	let st = state();
-	st.fetched["HTTPS://panel/sub/token"] = { body: BODY, userinfo: "" };
+	st.fetched["HTTPS://panel/sub/token"] = { status: 200, body: BODY, userinfo: "" };
 	assertEq(hsub.subscriptionAdd(mockCtx(st), { url: "HTTPS://panel/sub/token" }).added, 1);
 	let up = state();
 	assertEq(hsub.subscriptionUpdate(mockCtx(up), { sub: "a", url: "-K/etc/passwd" }), { error: "invalid subscription url" });

@@ -161,7 +161,7 @@ test("status skips lastEvent while healthy", function() {
 
 test("subscriptionUpdate stores servers, url, userinfo and auto-selects", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: USERINFO };
+	st.fetchResult = { status: 200, body: SUB, userinfo: USERINFO };
 	let ctx = mockCtx(st);
 	let r = hsub.subscriptionUpdate(ctx, { url: "https://new/sub" });
 	assertEq(r.format, "uri-list");
@@ -177,7 +177,7 @@ test("subscriptionUpdate stores servers, url, userinfo and auto-selects", functi
 // пингу» — а с ним и точку выхода, страну и уже поднятый туннель.
 test("subscriptionUpdate keeps the selected server", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.selected = st.servers[1].tag;
@@ -192,7 +192,7 @@ test("subscriptionUpdate keeps the selected server", function() {
 // иначе туннель поднимался бы по первому попавшемуся.
 test("subscriptionUpdate re-selects when the saved server is gone", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.selected = "vanished";
@@ -202,7 +202,7 @@ test("subscriptionUpdate re-selects when the saved server is gone", function() {
 
 test("subscriptionUpdate preserves manual order on re-fetch", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	// эмулируем drag: реверс порядка
@@ -217,7 +217,7 @@ test("subscriptionUpdate preserves manual order on re-fetch", function() {
 // молча стирало бы всё, что добавлено ссылкой или руками.
 test("subscriptionUpdate keeps a manual server at its position", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let manual = {
@@ -236,7 +236,7 @@ test("subscriptionUpdate keeps a manual server at its position", function() {
 // отличает, и тот же сервер лёг бы в список вторым — дубль ищем по подключению.
 test("subscriptionUpdate does not re-add a renamed manual copy of a fetched server", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let copy = {};
@@ -253,7 +253,7 @@ test("subscriptionUpdate does not re-add a renamed manual copy of a fetched serv
 // Секция, заведённая в форме, может вообще не иметь source — «не subscription» и есть ручной.
 test("subscriptionUpdate keeps a server with no source at all", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.servers = [ { tag: "hand", protocol: "vless", address: "9.9.9.9", port: 443, uuid: "u" } ];
@@ -264,7 +264,7 @@ test("subscriptionUpdate keeps a server with no source at all", function() {
 
 test("subscriptionUpdate keeps distinct servers, collapses exact dupes (5-vs-7 fix)", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB_HOPS, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB_HOPS, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	// 5 ссылок: 🛡️NL/🛡️FR (один hop, отличие только tag), 🚀NL/🚀FR (разные порты), дубль 🛡️NL.
@@ -283,7 +283,7 @@ test("subscriptionUpdate keeps distinct servers, collapses exact dupes (5-vs-7 f
 
 test("subscriptionUpdate falls back to saved url when arg empty", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let r = hsub.subscriptionUpdate(mockCtx(st), {});
 	assertEq(r.added, 2);
 });
@@ -308,7 +308,7 @@ test("subscriptionUpdate keeps old list on fetch failure", function() {
 test("subscriptionUpdate reports empty parse without wiping", function() {
 	let st = freshState();
 	st.servers = [{ tag: "old", address: "x", port: 1, security: "tls", transport: { type: "tcp" }, uuid: "u" }];
-	st.fetchResult = { body: "not a subscription", userinfo: "" };
+	st.fetchResult = { status: 200, body: "not a subscription", userinfo: "" };
 	let r = hsub.subscriptionUpdate(mockCtx(st), {});
 	assertEq(r.error, "no servers parsed");
 	assertEq(length(st.servers), 1);
@@ -316,7 +316,7 @@ test("subscriptionUpdate reports empty parse without wiping", function() {
 
 test("serversList masks uuid and exposes priority sorted", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let r = hstatus.serversList(ctx);
@@ -332,7 +332,7 @@ const SUB_HY = "hy2://pass1@h.example:443#HY-A\nhy2://pass2@h.example:443#HY-A\n
 // адресом и тегом схлопнулись бы в один и половина подписки пропала бы на re-fetch.
 test("subscriptionUpdate dedups hysteria servers by password, not address", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB_HY, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB_HY, userinfo: "" };
 	let ctx = mockCtx(st);
 	let r = hsub.subscriptionUpdate(ctx, {});
 	assertEq(r.added, 2);
@@ -344,6 +344,7 @@ test("subscriptionUpdate dedups hysteria servers by password, not address", func
 test("subscriptionUpdate keeps hysteria servers that differ only by obfs password", function() {
 	let st = freshState();
 	st.fetchResult = {
+		status: 200,
 		body: "hy2://pass1@h.example:443/?obfs=salamander&obfs-password=o1#HY\n" +
 			"hy2://pass1@h.example:443/?obfs=salamander&obfs-password=o2#HY\n",
 		userinfo: "",
@@ -355,7 +356,7 @@ test("subscriptionUpdate keeps hysteria servers that differ only by obfs passwor
 
 test("protocol is exposed in status and servers list", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB_HY, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB_HY, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	assertEq(hstatus.serversList(ctx).servers[0].protocol, "hysteria2");
@@ -365,7 +366,7 @@ test("protocol is exposed in status and servers list", function() {
 test("configApply keep re-applies the current server without probing or reselecting", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.selected = serverId(st.servers[1]);
@@ -382,7 +383,7 @@ test("configApply writes the hysteria config for a hy2 server", function() {
 	let st = freshState();
 	st.global.enabled = "1";
 	st.hysteriaInstalled = true;
-	st.fetchResult = { body: SUB_HY, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB_HY, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let r = h.configApply(ctx);
@@ -396,7 +397,7 @@ test("configApply writes the hysteria config for a hy2 server", function() {
 test("configApply refuses a hy2 server without the client installed", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB_HY, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB_HY, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let r = h.configApply(ctx);
@@ -406,7 +407,7 @@ test("configApply refuses a hy2 server without the client installed", function()
 
 test("serviceToggle refuses a hy2 server without the client installed", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB_HY, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB_HY, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let r = h.serviceToggle(ctx, { enabled: true });
@@ -421,7 +422,7 @@ test("serviceToggle refuses a hy2 server without the client installed", function
 test("hy2 without the client is skipped in favour of a vless below it", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB_HY + SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB_HY + SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let r = h.configApply(ctx);
@@ -435,7 +436,7 @@ test("hy2 without the client is skipped in favour of a vless below it", function
 // 8 символов настоящего секрета в браузер на каждый рендер дашборда.
 test("serversList never leaks parts of a hysteria password", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB_HY, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB_HY, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let s = hstatus.serversList(ctx).servers[0];
@@ -464,7 +465,7 @@ test("selectBest returns null when no servers", function() {
 test("configApply auto-selects and passes dns+anti_dpi", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	st.anti_dpi.xhttp_padding = "1";
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
@@ -482,7 +483,7 @@ test("configApply auto-selects and passes dns+anti_dpi", function() {
 test("configApply re-selects first server by order (reorder switches active)", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	// эмулируем drag: второй сервер становится первым
@@ -503,7 +504,7 @@ test("configApply errors with no servers", function() {
 test("configApply surfaces apply/validation error", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.applyErr = "xray: invalid config";
@@ -514,7 +515,7 @@ test("configApply surfaces apply/validation error", function() {
 test("configApply fails over past unreachable server to next working", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	// первый по приоритету не проходит пробу -> failover на второй (имя-агностично)
@@ -530,7 +531,7 @@ test("configApply fails over past unreachable server to next working", function(
 test("configApply preserves the predecessor when no candidate is confirmed", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.probeFail = {};
@@ -545,7 +546,7 @@ test("configApply preserves the predecessor when no candidate is confirmed", fun
 // сервер, ни врать UI словом «applied»: enabled — источник истины для рантайма.
 test("configApply skips runtime work while disabled", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let before = st.selected;
@@ -580,7 +581,7 @@ test("setRouting refuses invalid lines and writes nothing", function() {
 test("setRouting rolls the lists back when xray rejects the config", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.global.custom_direct = "old.example";
@@ -594,7 +595,7 @@ test("setRouting rolls the lists back when xray rejects the config", function() 
 test("setRouting rolls the lists back on any apply error", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.global.custom_direct = "old.example";
@@ -615,7 +616,7 @@ test("routingCheck returns items and tolerates missing args", function() {
 test("configApply warns about stored invalid custom lines", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.global.custom_direct = "ok.com\nbad entry";
@@ -644,7 +645,7 @@ test("directBypass follows the routing mode and the region", function() {
 test("setMode commits the pair, applies it and reports the derived bypass", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.applied = null;
@@ -681,7 +682,7 @@ test("setMode keeps the current value for an omitted field", function() {
 test("setMode rolls the pair back when the apply fails", function() {
 	let st = freshState();
 	st.global.enabled = "1";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.applyErr = "xray: invalid config";
@@ -720,7 +721,7 @@ test("status prefers the applied bypass over the configured one", function() {
 // недостижимым ни для watchdog, ни для «Turn on».
 test("selectWorking with default cap probes every server", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	let last = st.servers[length(st.servers) - 1];
@@ -734,7 +735,7 @@ test("selectWorking with default cap probes every server", function() {
 
 test("selectWorking honours an explicit cap", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.failoverCap = 1;
@@ -746,7 +747,7 @@ test("selectWorking honours an explicit cap", function() {
 
 test("serviceToggle on connects (selects+applies+enables)", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.selected = null;
@@ -770,7 +771,7 @@ test("serviceToggle on without servers errors, stays off", function() {
 
 test("serviceToggle on surfaces apply error, stays off", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.applyErr = "bad config";
@@ -786,7 +787,7 @@ test("serviceToggle on surfaces apply error, stays off", function() {
 // нельзя — за таким xray+kill-switch никто не следит, а дашборд показывает «off».
 test("serviceToggle on tears down the tunnel if intent cannot be saved", function() {
 	let st = freshState();
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	let ctx = mockCtx(st);
 	hsub.subscriptionUpdate(ctx, {});
 	st.setEnabledFail = true;
@@ -830,7 +831,7 @@ test("manual subscription switch reports the subscription of the effective serve
 	let st = freshState();
 	st.global.enabled = "1";
 	st.global.active_sub = "primary";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	hsub.subscriptionUpdate(mockCtx(st), {});
 	st.servers[0].sub = "primary";
 	st.servers[1].sub = "reserve";
@@ -844,7 +845,7 @@ test("failed subscription restore exposes rollback_failed without changing the o
 	let st = freshState();
 	st.global.enabled = "1";
 	st.global.active_sub = "primary";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	hsub.subscriptionUpdate(mockCtx(st), {});
 	st.servers[0].sub = "primary";
 	st.servers[1].sub = "reserve";
@@ -909,7 +910,7 @@ test("post-apply housekeeping cannot turn a committed subscription switch into a
 	let st = freshState();
 	st.global.enabled = "1";
 	st.global.active_sub = "primary";
-	st.fetchResult = { body: SUB, userinfo: "" };
+	st.fetchResult = { status: 200, body: SUB, userinfo: "" };
 	hsub.subscriptionUpdate(mockCtx(st), {});
 	st.servers[0].sub = "primary";
 	st.servers[1].sub = "reserve";

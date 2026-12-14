@@ -177,7 +177,7 @@ const BODY = "vless://u@4.4.4.4:443?security=none&type=tcp#fresh";
 
 test("subscriptionUpdate {sub} merges into its own slice and stores url and userinfo there", function() {
 	let st = threeSubs({ url: "https://a/sub" }, {}, {}, "a");
-	st.fetched["https://a/sub"] = { body: BODY, userinfo: "upload=1; download=2; total=3; expire=4" };
+	st.fetched["https://a/sub"] = { status: 200, body: BODY, userinfo: "upload=1; download=2; total=3; expire=4" };
 	let r = hsub.subscriptionUpdate(mockCtx(st), { sub: "a" });
 	assertEq(r.added, 1);
 	assertEq(tags(st.servers), [ "b1", "c1", "fresh" ]);
@@ -190,7 +190,7 @@ test("subscriptionUpdate rejects an unknown subscription, defaults to the legacy
 	let st = threeSubs({}, {}, {}, "a");
 	assertEq(hsub.subscriptionUpdate(mockCtx(st), { sub: "zzz" }).error, "unknown subscription");
 	push(st.subs, sub(LEGACY_SUB, { url: "https://legacy/sub" }));
-	st.fetched["https://legacy/sub"] = { body: BODY, userinfo: "" };
+	st.fetched["https://legacy/sub"] = { status: 200, body: BODY, userinfo: "" };
 	hsub.subscriptionUpdate(mockCtx(st), {});
 	assertEq(st.servers[3].sub, LEGACY_SUB);
 	assertEq(st.urls[LEGACY_SUB], "https://legacy/sub");
