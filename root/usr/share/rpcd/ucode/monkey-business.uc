@@ -26,6 +26,7 @@ import { privateDirectory } from '/usr/share/rpcd/ucode/lib/monkey-business/runt
 import { readRouting } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/routing-uci.uc';
 import * as hstatus from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/status.uc';
 import * as hsub from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/subscription.uc';
+import { subscriptionHwid } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/sub-option.uc';
 import { publicHealth, networkEpoch } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/health-context.uc';
 import { listenerOwner } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/engine-listener.uc';
 import { availabilityCache } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/availability-cache.uc';
@@ -305,6 +306,7 @@ const methods = {
 	server_ping:          { args: { id: '' }, call: function(req) { return deprecatedPing(); } },
 	subscription_update:  { args: { url: '', sub: '' }, call: function(req) { return hsub.subscriptionUpdate(buildCtx(), req.args); } },
 	subscription_add:     { args: { name: '', url: '' }, call: function(req) { return hsub.subscriptionAdd(buildCtx(), req.args); } },
+	subscription_hwid:    { args: { sub: '', send: false }, call: function(req) { return subscriptionHwid(buildCtx(), req.args); } },
 	subscription_autoswitch: { args: { check: false, deadline: 0 }, call: function(req) { return hswitch.subscriptionAutoswitch(buildCtx(), req.args); } },
 	subscription_select:  { args: { sub: '' }, call: function(req) { return observedRpc('subscription_select', h.subscriptionSelect, req.args, true); } },
 	parse_uri:            { args: { uri: '', section: '' }, call: function(req) { return huri.parseServerUri(buildCtx(), req.args); } },

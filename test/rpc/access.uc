@@ -37,7 +37,9 @@ assert(readPreflight[0] == 0 && readPreflight[1].error == 'invalid_direct_dns_ba
 let rejectedDns = call('monkey-business', 'dns_validate', reserve, writer);
 assert(rejectedDns[0] == 0 && rejectedDns[1].error == 'invalid_direct_dns_backup', 'duplicate direct reserve accepted');
 
-for (let method in ['availability_start', 'availability_cancel', 'availability_settings_get', 'availability_settings_apply', 'servers_order_apply', 'check_exit'])
+let hwid = call('monkey-business', 'subscription_hwid', {}, writer);
+assert(hwid[0] == 0 && hwid[1].error == 'invalid send', 'writer subscription_hwid dispatch positive control failed');
+for (let method in ['availability_start', 'availability_cancel', 'availability_settings_get', 'availability_settings_apply', 'servers_order_apply', 'check_exit', 'subscription_hwid'])
 	assert(call('monkey-business', method, {}, reader)[0] != 0, 'read-only dispatch allowed ' + method);
 for (let method in ['servers_ping', 'server_ping', 'subscription_ping']) {
 	let result = call('monkey-business', method, {}, reader);

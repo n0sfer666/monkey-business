@@ -25,6 +25,7 @@
 				"monkey-business": [
 					"subscription_update",
 					"subscription_add",
+					"subscription_hwid",
 					"subscription_select",
 					"server_connect",
 					"parse_uri",
