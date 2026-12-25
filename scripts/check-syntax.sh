@@ -38,7 +38,9 @@ EOF
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	found=$((found + 1))
-	if ! ucode -L "$T/*.uc" -c -o "$T/entry.ucb" "$f" 2>"$T/err"; then
+	mode=-R
+	[ "$(head -c 2 "$f")" = '{%' ] && mode=-T
+	if ! ucode "$mode" -L "$T/*.uc" -c -o "$T/entry.ucb" "$f" 2>"$T/err"; then
 		echo "SYNTAX ERROR: $f"; cat "$T/err"; rc=1
 	fi
 done <<EOF

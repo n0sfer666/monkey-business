@@ -100,10 +100,12 @@ chmod 600 "$stage/etc/config/monkey-business"
 # Shared guard/reconciliation helpers. Installation remains an explicitly invoked action.
 for helper in diagnostic-guard.sh engine-run.sh guard-setup.uc reconcile.uc private.sh private-state.uc runtime-option.uc \
 	startup-ready.uc stopped.uc availability-daemon.uc observer-daemon.uc recovery-daemon.uc recovery-action.uc \
-	corporate-dns-daemon.uc corporate-refresh-daemon.uc health-round.uc leak-round.uc exit-one.uc job-engine.sh job-node.uc https-one.uc; do
+	corporate-dns-daemon.uc corporate-refresh-daemon.uc health-round.uc leak-round.uc exit-one.uc job-engine.sh job-node.uc https-one.uc \
+	capture.uc capture-setup.sh; do
 	cpf "root/usr/share/monkey-business/$helper" "$stage/usr/share/monkey-business/$helper"
 done
 chmod 755 "$stage/usr/share/monkey-business/diagnostic-guard.sh" "$stage/usr/share/monkey-business/engine-run.sh" "$stage/usr/share/monkey-business/job-engine.sh"
+chmod 755 "$stage/usr/share/monkey-business/capture-setup.sh"
 
 # firewall-скрипты + geo-апдейтер
 mkdir -p "$stage/usr/share/monkey-business/firewall"
@@ -496,6 +498,9 @@ $SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_DEVICE_ACT
 			setsid sh -c 'sleep 5; sync; sync; reboot' </dev/null >/dev/null 2>&1 &
 		fi
 	fi
+
+	sh /usr/share/monkey-business/capture-setup.sh apply \
+		|| echo "   (owner capture endpoint unavailable: no uhttpd-mod-ucode or handler failed; manual profile entry still works)"
 
 	if ubus list 2>/dev/null | grep -q "^monkey-business$"; then
 		echo ">> OK: ubus-объект monkey-business зарегистрирован"
