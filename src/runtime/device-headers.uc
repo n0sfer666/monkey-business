@@ -2,8 +2,8 @@ import { VERSION } from './version.uc';
 
 const MAX = 128;
 
-function sanitize(value) {
-	return trim(substr(trim(replace(type(value) == 'string' ? value : '', /[^ -~]/g, '')), 0, MAX));
+function sanitize(value, max) {
+	return trim(substr(trim(replace(type(value) == 'string' ? value : '', /[^ -~]/g, '')), 0, max || MAX));
 }
 
 function releaseField(text, key) {

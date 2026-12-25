@@ -102,6 +102,12 @@ function mockCtx(st) {
 			let r = st.fetched[u];
 			return (type(r) == "array") ? shift(r) : r;
 		},
+		fetchOwnerSubscription: function(u, headers) {
+			push(st.fetchLog, { url: u, owner: headers });
+			let r = st.fetched[u];
+			return (type(r) == "array") ? shift(r) : r;
+		},
+		loadOwner: function(id) { return (st.owners || {})[id]; },
 		deviceHwid: function() { return st.hwid; },
 		setSendHwid: function(id, v) {
 			st.sendHwid[id] = v;

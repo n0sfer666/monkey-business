@@ -53,6 +53,21 @@ test('User-Agent monkey-business/<ver> is always sent, device headers only when 
 	assert(index(f.configs[1], 'user-agent') >= 0);
 });
 
+test('owner fetch: profile UA replaces ours, no UA means an empty one, order and 256 cap kept', function() {
+	let f = fixture(true), long = replace(sprintf('%0300d', 0), /0/g, 'v');
+	f.net.fetchOwnerSubscription(URL, [ [ 'x-hwid', HWID ], [ 'user-agent', 'Happ/3.13.0' ], [ 'x-device-model', long ] ]);
+	let lines = split(trim(f.configs[0]), '\n');
+	assertEq(lines[4], 'user-agent = "Happ/3.13.0"');
+	assertEq(lines[5], 'header = "x-hwid: ' + HWID + '"');
+	assertEq(lines[6], 'header = "x-device-model: ' + substr(long, 0, 256) + '"');
+	assertEq(length(lines), 7);
+	assert(index(f.configs[0], 'monkey-business') < 0, 'our UA leaked into the owner request');
+	f.net.fetchOwnerSubscription(URL, [ [ 'x-hwid', HWID ] ]);
+	assert(index(f.configs[1], '\nuser-agent = ""\n') >= 0, f.configs[1]);
+	f.net.fetchSubscription(URL, { 'x-device-model': long });
+	assert(index(f.configs[2], 'header = "x-device-model: ' + substr(long, 0, 128) + '"') >= 0, f.configs[2]);
+});
+
 test('header values cannot inject config lines', function() {
 	let f = fixture(true);
 	f.net.fetchSubscription(URL, { 'x-device-model': 'R2S"\noutput = /tmp/evil' });

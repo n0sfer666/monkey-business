@@ -6,6 +6,7 @@ import { privateDirectory, atomicPrivate, nonce } from './private-store.uc';
 import { probeExit } from './exit-probe.uc';
 import { acquireSlots, releaseSlots } from './probe-slots.uc';
 import { sanitize, userAgent } from './device-headers.uc';
+import { MAX_VALUE as OWNER_MAX } from '../lib/owner-headers.uc';
 
 function netRuntime(sh, hysteria, stat_) {
 	let runCapture = sh.runCapture;
@@ -22,22 +23,22 @@ function netRuntime(sh, hysteria, stat_) {
 		return { userinfo: userinfo, hwid: hwid };
 	}
 
-	function curlConfig(url, base, headers) {
+	function curlConfig(url, base, ua, pairs, max) {
 		let config = 'url = ' + sprintf('%J', url) + '\noutput = ' + sprintf('%J', base + '/body') +
 			'\ndump-header = ' + sprintf('%J', base + '/headers') + '\nwrite-out = "%{http_code}"\nuser-agent = ' +
-			sprintf('%J', userAgent()) + '\n';
-		for (let name in headers) config += 'header = ' + sprintf('%J', name + ': ' + sanitize(headers[name])) + '\n';
+			sprintf('%J', sanitize(ua, max)) + '\n';
+		for (let pair in pairs) config += 'header = ' + sprintf('%J', pair[0] + ': ' + sanitize(pair[1], max)) + '\n';
 		return config;
 	}
 
-	function fetchSubscription(url, headers) {
+	function fetchWith(url, ua, pairs, max) {
 		if (type(url) != 'string' || length(url) > 8192 || match(url, /^https:\/\//i) == null ||
 			match(url, /[[:space:][:cntrl:]]/) != null) return null;
 		let base = '/tmp/mb-runtime/sub-' + nonce();
 		if (!privateDirectory('/tmp/mb-runtime') || !privateDirectory(base)) return null;
 		let result = null;
 		try {
-			if (!atomicPrivate(base + '/curl.conf', curlConfig(url, base, headers || {}))) die('write_failed');
+			if (!atomicPrivate(base + '/curl.conf', curlConfig(url, base, ua, pairs, max))) die('write_failed');
 			let downloaded = runCapture('umask 077; timeout 28 curl --disable --globoff -sSL --proto \'=https\' --proto-redir \'=https\' ' +
 				'--max-redirs 5 --max-time 25 --max-filesize 2097152 --config ' + base + '/curl.conf 2>/dev/null');
 			let code = match(trim(downloaded.out), /^[1-5][0-9][0-9]$/), status = code != null ? int(code[0]) : 0;
@@ -52,8 +53,23 @@ function netRuntime(sh, hysteria, stat_) {
 		rmdir(base); return result;
 	}
 
+	function fetchSubscription(url, headers) {
+		headers = type(headers) == 'object' ? headers : {};
+		return fetchWith(url, userAgent(), map(keys(headers), function(name) { return [ name, headers[name] ]; }), null);
+	}
+
+	function fetchOwnerSubscription(url, pairs) {
+		let ua = '', rest = [];
+		for (let pair in pairs) {
+			if (pair[0] == 'user-agent') ua = pair[1];
+			else push(rest, pair);
+		}
+		return fetchWith(url, ua, rest, OWNER_MAX);
+	}
+
 	return {
 		fetchSubscription: fetchSubscription,
+		fetchOwnerSubscription: fetchOwnerSubscription,
 		checkExit: function(domain) {
 			let slots = acquireSlots('manual', true);
 			if (slots == null) return { error: 'busy' };

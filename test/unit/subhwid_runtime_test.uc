@@ -22,4 +22,14 @@ test("with an HWID x-hwid goes together with the x-device-* headers only", funct
 		assert(k == "x-hwid" || k == "x-ver-os" || match(k, /^x-device-/) != null, "unexpected header " + k);
 });
 
+test("owner fetch passes the profile pairs through untouched, profiles come from the store", function() {
+	let seen = [], pairs = [ [ "x-hwid", "ABCDEFGHIJ" ], [ "user-agent", "Happ/1" ] ];
+	let net = { fetchOwnerSubscription: function(url, p) { push(seen, { url: url, pairs: p }); return { status: 200 }; } };
+	let rt = subHwidRuntime(null, net, { load: function(id) { return id == "a" ? { headers: pairs } : null; } });
+	assertEq(rt.fetchOwnerSubscription(URL, pairs), { status: 200 });
+	assertEq(seen, [ { url: URL, pairs: pairs } ]);
+	assertEq(rt.loadOwner("a"), { headers: pairs });
+	assertEq(rt.loadOwner("b"), null);
+});
+
 exit(run());
