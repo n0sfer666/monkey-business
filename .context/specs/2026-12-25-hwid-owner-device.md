@@ -198,6 +198,10 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 
 ## UI/UX
 
+Макет: https://claude.ai/artifact/1Hrv52N8W4TaMMbTapJEEr — 26 бордов (строка подписки + 12 состояний
+модалки, desktop и mobile, темы dark/light). Вёрстка собрана из CSS компактного UI (kit/*, srv/sub*);
+добавленные стили модалки — классы `mb-own-*`, шестерёнки — `mb-sub-gear`. Сверка S4/S5 — по нему.
+
 ### Строка подписки
 
 - Шестерёнка справа от тумблера HWID (`srv/subhwid.js`), видна только при `send_hwid=1`.
