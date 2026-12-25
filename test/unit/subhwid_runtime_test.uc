@@ -32,4 +32,13 @@ test("owner fetch passes the profile pairs through untouched, profiles come from
 	assertEq(rt.loadOwner("b"), null);
 });
 
+test("router headers list what the router path sends: x-hwid, x-device-*, our user-agent last", function() {
+	let r = subHwidRuntime(null, {}, {}).routerHeaders();
+	let names = map(r.headers, function(p) { return p[0]; });
+	assertEq(names[length(names) - 1], "user-agent");
+	assertEq(r.hwid_available, names[0] == "x-hwid");
+	for (let n in names)
+		assertEq(n == "x-hwid" || n == "x-ver-os" || n == "user-agent" || match(n, /^x-device-/) != null, true);
+});
+
 exit(run());

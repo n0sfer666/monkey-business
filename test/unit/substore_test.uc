@@ -11,6 +11,7 @@ function fake(sections, busy) {
 			return s == null ? null : (opt == null ? s[".type"] : s[opt]);
 		},
 		set: function(conf, id, opt, v) { st.sections[id][opt] = v; },
+		delete: function(conf, id, opt) { delete st.sections[id][opt]; },
 		commit: function() { st.commits++; return true; },
 	};
 	let ctx = {
@@ -57,6 +58,17 @@ test("setSendHwid overrides any mode but only on subscription sections", functio
 	assertEq(st.sections.s1.send_hwid, null);
 	assertEq(st.rt.setSendHwid("missing", "1"), false);
 	assertEq(st.commits, 1);
+});
+
+test("setSubOptions sets and deletes options in one commit, subscriptions only", function() {
+	let st = fake(auto({ hwid_identity: "owner" }));
+	assertEq(st.rt.setSubOptions("a", { hwid_identity: null, owner_ack: "1" }), true);
+	assertEq(st.sections.a.hwid_identity, null);
+	assertEq(st.sections.a.owner_ack, "1");
+	assertEq(st.commits, 1);
+	assertEq(st.rt.setSubOptions("s1", { owner_ack: "1" }), false);
+	assertEq(st.sections.s1.owner_ack, null);
+	assertEq(fake(auto({}), true).rt.setSubOptions("a", { owner_ack: "1" }), false);
 });
 
 test("busy mutation lock -> false, nothing written", function() {

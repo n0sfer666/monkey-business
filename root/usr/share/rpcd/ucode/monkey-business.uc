@@ -54,6 +54,8 @@ import { loadAutoswitch, storeAutoswitch, clearAutoswitch }
 	from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/autoswitch.uc';
 import { netRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/net.uc';
 import { subHwidRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/sub-hwid.uc';
+import { ownerRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/owner-runtime.uc';
+import { ownerMethods } from '/usr/share/rpcd/ucode/lib/monkey-business/rpcd/owner-methods.uc';
 import { subStoreRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/sub-store.uc';
 import { applyRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/apply.uc';
 import { hysteriaRuntime } from '/usr/share/rpcd/ucode/lib/monkey-business/runtime/hysteria.uc';
@@ -267,6 +269,7 @@ function buildCtx() {
 		geoInstall: function(which) { return app.geoInstall(which); },
 		...subHwidRuntime(sh, net),
 		...subStoreRuntime(freshCursor, function() { return ctx; }),
+		...ownerRuntime(freshCursor),
 	};
 	return { ...ctx, ...routingRuntime(sh, freshCursor, app, ctx.serviceRunning) };
 }
@@ -329,6 +332,7 @@ const methods = {
 	check_exit:           { args: { domain: '' }, call: function(req) { return h.checkExit(buildCtx(), req.args); } },
 	hysteria_status:      { call: function() { return hy.hysteriaStatus(buildCtx()); } },
 	hysteria_install:     { call: function() { return hy.hysteriaInstall(buildCtx()); } },
+	...ownerMethods(buildCtx),
 };
 
 return { 'monkey-business': methods };
