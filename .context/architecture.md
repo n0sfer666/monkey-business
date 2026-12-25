@@ -35,6 +35,13 @@
    Тумблер HWID в строке подписки (`srv/subhwid.js` — вид, `srv/subhwidsave.js` — запись): `persist` → ubus
    `subscription_hwid {sub, send:bool}` (`rpcd/sub-option.uc` → `ctx.setSendHwid`, безусловно `1`/`0`) → reload store.
    Коды ошибок подписки (`hwid_*`, `placeholder_servers`) → текст в `model/suberror.js` (subreport, subsheet).
+   Устройство владельца (спека `specs/2026-12-25-hwid-owner-device.md`): при `send_hwid=1` + `hwid_identity=owner`
+   `sub-identity.uc` подменяет набор заголовков профилем `/etc/monkey-business/owner/<sub>.json` (`runtime/owner-store.uc`,
+   0600) → `net.fetchOwnerSubscription`; отказ → `owner_rejected` без повтора с HWID роутера. Профиль — из захвата:
+   `owner_capture_start` → токен в `/tmp/mb-capture` (`runtime/capture-store.uc`) → Happ GET
+   `http://<lan>:8099/mb-capture/<token>` в отдельный инстанс `uhttpd.mb_capture` (`capture.uc` → `capture/request.uc`,
+   регистрирует `capture-setup.sh`) → `owner_capture_poll`; RPC — `rpcd/owner-rpc.uc`, `owner-capture-rpc.uc`, таблица
+   методов `owner-methods.uc`.
    Тот же путь по расписанию: `subupdate.sh` (cron 1/мин) для каждой секции `subscription` (имена из `uci -X show`, анонимные тоже) при её
    `auto_update=1` раз в её `update_interval` (не чаще 300с) зовёт ubus `subscription_update {sub}`;
    после неудачи пауза 900с. Состояние — в tmpfs (`/tmp/mb-subupdate/<id>`), провал одной подписки

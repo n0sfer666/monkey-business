@@ -26,7 +26,7 @@
 | D2 | Повторяются **все** захваченные заголовки, кроме транспортных (denylist ниже) |
 | D3 | Провайдер отверг профиль владельца → ошибка, список серверов не трогаем. **Фолбэка на HWID роутера нет** |
 | D4 | Профиль — режим внутри `send_hwid=1`. Тумблер выкл → не шлётся ничего, профиль и режим хранятся. Шестерёнка видна только при `send_hwid=1` |
-| D5 | Точка захвата — **ucode-хендлер uhttpd** (`ucode_prefix`), путь `/mb-capture/<токен>`. CGI не годится: uhttpd отдаёт CGI только фиксированный набор заголовков (`proc.c` `proc_header_env`), а ucode-хендлер получает все (`ucode.c` `req.headers`) |
+| D5 | Точка захвата — **ucode-хендлер uhttpd** (`ucode_prefix`), путь `/mb-capture/<токен>`, в **своём инстансе `uhttpd.mb_capture` на `:8099`** (S3, решение пользователя; не `uhttpd.main`: ошибка хендлера при старте убивает весь инстанс, а с ним LuCI). CGI не годится: uhttpd отдаёт CGI только фиксированный набор заголовков (`proc.c` `proc_header_env`), а ucode-хендлер получает все (`ucode.c` `req.headers`) |
 | D6 | Доставка URL в Happ: **QR-код** + кнопка **«Копировать»** (покрывает и «LuCI и Happ на одном десктопе»). Deep link не делаем |
 | D7 | Ответ на захват — **инфо-заглушка**: валидная подписка из одного нерабочего узла с понятным именем. После истечения токена — `404` |
 | D8 | Профиль хранится в **приватном файле 0600** `/etc/monkey-business/owner/<sub>.json`. В UCI только режим и согласие |
@@ -87,8 +87,11 @@
 
 ```json
 { "sub": "cfg0a1b2c", "created": 1766668800, "expires": 1766669400,
-  "state": "waiting", "reject": null, "headers": null, "captured_at": null }
+  "state": "waiting", "reject": null, "headers": null, "dropped": [], "captured_at": null }
 ```
+
+`dropped` — имена пар, отброшенных фильтром захвата (невалидное значение, лишние сверх 32); denylist
+отбрасывается молча и в `dropped` не попадает.
 
 - TTL 600 с. На подписку — один активный захват: новый `start` удаляет прежний токен этой подписки.
   Всего активных токенов ≤ 4; лишний `start` — `capture_busy`. Просроченные файлы чистит любой
@@ -110,19 +113,31 @@ start ──► waiting ──(GET с валидным x-hwid)──► captured
 ## Архитектура
 
 ```
-Happ (телефон/ПК в LAN) ──GET http://<lan-ip>/mb-capture/<token>──► uhttpd ucode_prefix
+Happ (телефон/ПК в LAN) ──GET http://<lan-ip>:8099/mb-capture/<token>──► uhttpd.mb_capture ucode_prefix
         ▲                                                            capture.uc ─► /tmp/mb-capture/<token>.json
         └── 200 инфо-заглушка / 404                                             ▲ read/delete
 LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/owner-*.uc ──► runtime/owner-store.uc (/etc/monkey-business/owner)
-                                       subscription_update ──► sub-fetch.uc ──► net.fetchSubscription(url, headers, ua)
+                                       subscription_update ──► sub-fetch.uc ──► net.fetchSubscription / fetchOwnerSubscription(url, pairs)
 ```
 
 ### Хендлер захвата `root/usr/share/monkey-business/capture.uc`
 
-- Регистрация: `uci add_list uhttpd.main.ucode_prefix='/mb-capture=/usr/share/monkey-business/capture.uc'`
-  в `uci-defaults` пакета, если есть `uhttpd-mod-ucode` (иначе захват недоступен:
-  `capture_unavailable`, ручной ввод работает). Удаление пакета снимает строку. После правки
-  `uhttpd restart`. `deploy-vm.sh` — тот же шаг + строки `cpf` для новых файлов.
+- Регистрация (S3): `capture-setup.sh register` создаёт секцию `uhttpd.mb_capture` — `listen_http`
+  `0.0.0.0:8099` + `[::]:8099`, `home` `/usr/share/monkey-business/capture-www` (пустой, uhttpd требует
+  существующий docroot), `no_dirlists`, `rfc1918_filter`, `max_requests 4`, таймауты 10 с,
+  `ucode_prefix '/mb-capture=/usr/share/monkey-business/capture.uc'`. Только если есть
+  `/usr/lib/uhttpd_ucode.so` и хендлер компилируется (`ucode -T`); иначе секция удаляется →
+  `capture_unavailable`, ручной ввод работает. `uhttpd.main` не трогается.
+  Вызов: `root/etc/uci-defaults/95-monkey-business-capture` (загрузка) и `capture-setup.sh apply` в
+  `deploy-vm.sh` (register + `ubus call service delete` инстанса + `uhttpd reload`: плановый рестарт
+  без счётчика respawn procd, LuCI не перезапускается).
+- Устройство плагина (проверено по `ucode.c`): файл компилируется в template-режиме (начинается с
+  `{%`), колбэк — глобальная `handle_request(env)`, ответ только через `uhttpd.send()` (stdout =
+  /dev/null). Хендлер выполняется один раз в главном процессе при старте инстанса, запросы — в
+  форке. `require()` ES-модуль не грузит → статические абсолютные импорты из
+  `/usr/share/rpcd/ucode/lib/monkey-business/`; изоляция поломок — свой инстанс + проверка
+  компиляции в setup. Всё тело в `try/catch` → `500` без стектрейса.
+- `check-syntax.sh` компилирует файлы, начинающиеся с `{%`, с `-T`.
 - Чистая логика — в `src/capture/request.uc` (вход: метод, путь, заголовки, адрес клиента, время,
   состояние; выход: новое состояние + ответ), хендлер — тонкая обёртка над `uhttpd.send`/`fs`.
 - Принимает только `GET` (и `HEAD` — те же заголовки ответа без тела); иначе `405`.
@@ -150,8 +165,12 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 - Автовключение базовой фичи не меняется (работает только из «авто», где режима владельца нет).
 - Ответ после запроса с профилем владельца: заглушки/`404`+HWID → `owner_rejected`; лимит →
   `hwid_device_limit`. Список серверов не трогаем, `kept` = текущее число. Повтора с HWID роутера нет.
-- `net.fetchSubscription(url, headers, ua)`: `ua = null` → в `curl.conf` пишется `user-agent = ""`
-  (curl тогда заголовок не шлёт). Значения профиля санитизируются по правилам выше (≤ 256), не 128.
+- `net.fetchOwnerSubscription(url, pairs)` (S3; в ucode нельзя отличить `undefined` от `null`, поэтому
+  отдельный метод, а не третий аргумент): `user-agent` профиля → строка `user-agent`, нет его →
+  `user-agent = ""` (curl тогда заголовок не шлёт); остальные пары — `header` в порядке профиля,
+  значения ≤ 256. `net.fetchSubscription(url, headers)` роутера не изменился (≤ 128, наш UA).
+- Порядок проверок owner-ветки: нет профиля → `owner_profile_missing`, затем `dev=1` + не приватный
+  хост → `owner_dev`.
 - Cron `subupdate.sh` идёт тем же путём; интервал обновления не меняется.
 
 ### Новые модули backend
@@ -175,13 +194,16 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 | `subscription_identity` | `{sub}` | `{identity, ack, send_hwid, dev, router:{headers, hwid_available}, owner: null \| {source, saved_at, captured_at, headers}, capture_available}` | `unknown subscription` |
 | `subscription_identity_set` | `{sub, identity: "router"\|"owner"}` | `{identity}` | `owner_ack_required`, `owner_profile_missing` |
 | `subscription_owner_ack` | `{sub}` | `{ack: true}` | — (снять согласие из UI нельзя: только удалить профиль) |
-| `subscription_owner_save` | `{sub, headers: [[n,v]…], source}` | `{owner}` (нормализованный) | `owner_ack_required`, `owner_invalid_header` + `{field, index}` |
+| `subscription_owner_save` | `{sub, headers: [[n,v]…], source, token?}` | `{owner}` (нормализованный) | `owner_ack_required`, `invalid source`, `owner_invalid_header` + `{field: headers\|name\|value\|x-hwid, index}`, `owner_store_failed` |
 | `subscription_owner_delete` | `{sub}` | `{identity: "router"}` | — (удаляет файл, режим → `router`, `owner_ack` остаётся) |
 | `owner_capture_start` | `{sub}` | `{token, url, expires_in}` | `owner_ack_required`, `capture_unavailable`, `capture_busy` |
-| `owner_capture_poll` | `{token}` | `{state: waiting\|captured\|expired, reject, headers?, expires_in}` | `unknown token` |
+| `owner_capture_poll` | `{token}` | `{state: waiting\|captured\|expired, reject, dropped, headers?, expires_in}` (у `expired` нет `dropped`) | `unknown token` |
 | `owner_capture_cancel` | `{token}` | `{ok}` | — |
 
-- `url` собирает сервер: `http://<network.lan.ipaddr>[:<порт http uhttpd, если не 80>]/mb-capture/<token>`.
+- `url` собирает сервер: `http://<network.lan.ipaddr без /маски>[:<порт из uhttpd.mb_capture.listen_http, если не 80>]/mb-capture/<token>`;
+  нет IPv4 LAN или порта → `capture_unavailable`.
+- `token` в `owner_save` (S3): захваченный токен той же подписки даёт `captured_at` и удаляется; без
+  него `captured_at = null`. `identity_set`/`ack`/`delete` при сбое записи UCI → `subscription_commit_failed`.
   Не из `location.host`: LuCI может быть открыт по https, по имени или через ssh-туннель.
 - `headers` в `subscription_identity`/`poll` отдаются целиком; маскирует UI.
 - Новые коды ошибок (EN + `ru.po`, маппинг в `model/suberror.js`):
@@ -248,7 +270,8 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
   сети) → захват не придёт; путь — «Ввести вручную». Принятие `http` Happ'ом проверяется в живом
   чек-листе первым пунктом; если не принимает — отдельная задача (https на uhttpd).
 - Happ шлёт HEAD или несколько GET подряд → первый валидный GET захватывает, остальные получают ту же заглушку.
-- Повторяющиеся заголовки в запросе → берётся первое значение.
+- Повторяющиеся заголовки в запросе → берётся **последнее** значение (так собирает `req.headers`
+  сам uhttpd, хендлер этого не видит; отклонение от первой версии спеки).
 - Две вкладки LuCI захватывают одну подписку → второй `start` убивает первый токен, первая вкладка
   получает `unknown token` и показывает «Ссылка устарела».
 - Подписку удалили при открытой модалке → RPC `unknown subscription` → модалка закрывается с уведомлением.
@@ -257,7 +280,10 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 - Перезагрузка роутера во время захвата → tmpfs очищен, `poll` → `unknown token`.
 - Значение с не-ASCII (модель «iPhone de Пётр») → захват отклоняет пару с подсказкой, остальное
   принимает; `x-hwid` не-ASCII → захват не засчитан.
-- sysupgrade: `/etc/monkey-business/owner/` сохраняется так же, как остальное `/etc/monkey-business/` (проверить список conffiles в S3).
+- sysupgrade: пакета/conffiles нет (установка — `deploy-vm.sh`), keep-листа для `/etc/monkey-business/`
+  нет → `owner/` sysupgrade **не переживает** (как и остальное `/etc/monkey-business/`). Записать в доки S5.
+- Подписку удалили из UI (клиентский UCI, мимо rpcd) → профиль и токены остаются, пока их не сметёт
+  `subscription_identity` или `owner_capture_start` (sweep сирот) либо `poll` (сирота → `unknown token`).
 
 ## Риски и митигации
 
@@ -266,7 +292,7 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 | Провайдер распознаёт подмену (JA3 curl, один HWID с двух IP) и блокирует подписку | средняя | согласие D9, текст предупреждения, доки; решение пользователя |
 | Неавторизованная точка в uhttpd | низкая | 128-бит одноразовый токен, TTL 10 мин, только приватные адреса, только GET/HEAD, без логов, нет токена — 404 |
 | На прошивке нет `uhttpd-mod-ucode` | низкая (LuCI 23.05+ работает через него) | проверка в S3 на стенде; `capture_unavailable` + ручной ввод |
-| Правка `/etc/config/uhttpd` ломает LuCI | низкая | `add_list` только своей строки, идемпотентно; удаление пакета снимает; T3 на стенде |
+| Правка `/etc/config/uhttpd` ломает LuCI | низкая | своя секция `uhttpd.mb_capture`, `uhttpd.main` не трогается; регистрация только после `ucode -T`; рестарт только своего инстанса; T3 на стенде |
 | Утечка HWID владельца (скриншоты, `uci show`, логи) | средняя | файл 0600 вне UCI, маска в UI, без логирования |
 | Happ не принимает `http://` | неизвестна | ручной ввод; первый пункт живого чек-листа |
 | Утечка HWID телефона чужому провайдеру после смены URL на другого провайдера (D16) | низкая | пользователь удаляет профиль руками; в доках |
@@ -297,4 +323,5 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 - Шлёт ли Happ что-то кроме `x-hwid`/`x-device-*`/`user-agent` и в каком формате UA — узнаем первым
   живым захватом; denylist может потребовать дополнения.
 - Принимает ли Happ `http://` URL подписки — живой чек-лист.
-- Есть ли `uhttpd-mod-ucode` в образе R2S и dev-VM — первая проверка S3.
+- Есть ли `uhttpd-mod-ucode` в образе R2S и dev-VM — в S3 не проверено (сессия без стенда), первый пункт T3 в S5:
+  `ls /usr/lib/uhttpd_ucode.so`, `uci show uhttpd.mb_capture` после деплоя.
