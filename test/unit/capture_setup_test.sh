@@ -68,7 +68,6 @@ n=$(($(cat "$MB_T/probes" 2>/dev/null || echo 0) + 1))
 echo "$n" > "$MB_T/probes"
 printf '%s' "$(echo "$MB_HTTP" | cut -d' ' -f"$n")"
 EOF
-printf '#!/bin/sh\n' > "$T/bin/ubus"
 cat > "$T/init" <<'EOF'
 #!/bin/sh
 echo "init $1" >> "$MB_T/log"
@@ -78,7 +77,7 @@ cat > "$T/module" <<'EOF'
 echo "module $1" >> "$MB_T/log"
 exit "$MB_MODULE_RC"
 EOF
-chmod 755 "$T/bin/curl" "$T/bin/ubus" "$T/init" "$T/module"
+chmod 755 "$T/bin/curl" "$T/init" "$T/module"
 
 apply() {
 	: > "$T/log"

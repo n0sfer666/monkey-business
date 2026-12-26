@@ -131,8 +131,7 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
   Вызов: `capture-setup.sh apply` в `deploy-vm.sh` и `update-remote.sh` (uci-defaults удалён в S5:
   его никто не разворачивал; в deploy пропускается, если запланирован ребут после ubus-wedge).
   Порядок `apply`: `capture-module.sh ensure` → register (или unregister, если модуль не годится) →
-  reload (`uhttpd reload`, LuCI не перезапускается; `ubus call service delete` инстанса `mb_capture` —
-  пустой: procd зовёт инстансы `instance1`/`instance2`, баг вне этой задачи) → проба
+  reload (`uhttpd reload`: procd сам гасит снятый инстанс, LuCI не перезапускается) → проба
   `curl 127.0.0.1:8099/mb-capture/` до 10 с → нет ответа — unregister + reload → `capture_unavailable`.
   Неудача — warn, деплой/update идут дальше.
   `capture-module.sh ensure`: модуль годится, только если его сборка совпадает с установленным
@@ -232,7 +231,7 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 | `owner_dev` | стенд: профиль владельца не уходит к настоящему провайдеру |
 | `owner_ack_required` | действие требует согласия |
 | `owner_invalid_header` | ручной ввод не прошёл валидацию |
-| `capture_unavailable` | нет `uhttpd-mod-ucode` или хендлер не зарегистрирован |
+| `capture_unavailable` | нет `uhttpd-mod-ucode`, хендлер не зарегистрирован или procd не держит запущенный инстанс с `-O <handler>` (модуль не той сборки → цикл падений) |
 | `capture_busy` | уже 4 активных захвата |
 
 ## UI/UX

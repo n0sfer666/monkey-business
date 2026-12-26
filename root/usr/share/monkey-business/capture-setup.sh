@@ -40,7 +40,6 @@ EOF
 }
 
 reload() {
-	ubus call service delete '{"name":"uhttpd","instance":"mb_capture"}' >/dev/null 2>&1
 	"$INIT" reload >/dev/null 2>&1
 }
 
