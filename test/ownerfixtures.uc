@@ -14,6 +14,7 @@ function ownerWorld(subs) {
 	let st = { subs: subs, clock: NOW, writes: [], available: true, url: "http://192.168.1.1:8099/mb-capture/", failWrite: false, base: base };
 	st.ctx = {
 		getSubscription: function(id) { return st.subs[id]; },
+		getSubscriptions: function() { return map(keys(st.subs), function(k) { return { ".name": k, ...st.subs[k] }; }); },
 		getGlobal: function() { return st.global || {}; },
 		now: function() { return st.clock; },
 		routerHeaders: function() { return { headers: [ [ "user-agent", "monkey-business/x" ] ], hwid_available: false }; },
@@ -39,6 +40,7 @@ function ownerWorld(subs) {
 				unlink(base + "/" + d + "/" + f);
 			rmdir(base + "/" + d);
 		}
+		unlink(base + "/capture.lock");
 		rmdir(base);
 	};
 	return st;

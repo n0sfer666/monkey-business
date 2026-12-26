@@ -42,6 +42,30 @@ test("a captured token of the same subscription gives captured_at and is consume
 	w.cleanup();
 });
 
+test("editing a captured profile keeps captured_at; a failed write keeps the token", function() {
+	let w = world({ owner_ack: "1" });
+	let s = w.ctx.captures.start("a", NOW - 30);
+	w.ctx.captures.write(s.token, { ...s.record, state: "captured", headers: PAIRS, captured_at: NOW - 20 });
+	let save = w.ctx.saveOwner;
+	w.ctx.saveOwner = function() { return null; };
+	assertEq(rpc.ownerSave(w.ctx, { sub: "a", source: "capture", headers: PAIRS, token: s.token }), { error: "owner_store_failed" });
+	assertEq(w.ctx.captures.read(s.token).state, "captured");
+	w.ctx.saveOwner = save;
+	assertEq(rpc.ownerSave(w.ctx, { sub: "a", source: "capture", headers: PAIRS, token: s.token }).owner.captured_at, NOW - 20);
+	assertEq(rpc.ownerSave(w.ctx, { sub: "a", source: "capture", headers: PAIRS, token: s.token }).owner.captured_at, null);
+	rpc.ownerSave(w.ctx, { sub: "a", source: "capture", headers: PAIRS, token: "" });
+	assertEq(rpc.subscriptionIdentity(w.ctx, { sub: "a" }).owner.captured_at, null);
+	let again = w.ctx.captures.start("a", NOW - 30);
+	w.ctx.captures.write(again.token, { ...again.record, state: "captured", headers: PAIRS, captured_at: NOW - 20 });
+	rpc.ownerSave(w.ctx, { sub: "a", source: "capture", headers: PAIRS, token: again.token });
+	w.clock = NOW + 60;
+	let edited = rpc.ownerSave(w.ctx, { sub: "a", source: "capture", headers: PAIRS, token: "" }).owner;
+	assertEq([ edited.source, edited.captured_at, edited.saved_at ], [ "capture", NOW - 20, NOW + 60 ]);
+	assertEq(rpc.ownerSave(w.ctx, { sub: "a", source: "manual", headers: PAIRS, token: "" }).owner.captured_at, null);
+	assertEq(rpc.ownerSave(w.ctx, { sub: "a", source: "capture", headers: PAIRS, token: "" }).owner.captured_at, null);
+	w.cleanup();
+});
+
 test("identity_set: owner needs ack and a profile, router clears the option", function() {
 	let w = world();
 	assertEq(rpc.identitySet(w.ctx, { sub: "a", identity: "guest" }), { error: "invalid identity" });
@@ -55,6 +79,16 @@ test("identity_set: owner needs ack and a profile, router clears the option", fu
 	assertEq(w.writes[length(w.writes) - 1], [ "a", { hwid_identity: null } ]);
 	w.failWrite = true;
 	assertEq(rpc.identitySet(w.ctx, { sub: "a", identity: "router" }), { error: "subscription_commit_failed" });
+	w.cleanup();
+});
+
+test("owner_missing lists owner subscriptions without a valid profile", function() {
+	let w = ownerWorld({ a: { send_hwid: "1", owner_ack: "1" }, b: { send_hwid: "1", hwid_identity: "owner" }, c: { send_hwid: "0" } });
+	assertEq(rpc.ownerMissing(w.ctx), { missing: [ "b" ] });
+	w.subs.a.hwid_identity = "owner";
+	assertEq(rpc.ownerMissing(w.ctx), { missing: [ "a", "b" ] });
+	rpc.ownerSave(w.ctx, { sub: "a", source: "manual", headers: PAIRS });
+	assertEq(rpc.ownerMissing(w.ctx), { missing: [ "b" ] });
 	w.cleanup();
 });
 

@@ -34,6 +34,14 @@ function subscriptionIdentity(ctx, args) {
 	};
 }
 
+function ownerMissing(ctx) {
+	let out = [];
+	for (let sub in ctx.getSubscriptions())
+		if (sub.hwid_identity == "owner" && ctx.loadOwner(sub[".name"]) == null)
+			push(out, sub[".name"]);
+	return { missing: out };
+}
+
 function identitySet(ctx, args) {
 	let identity = (args != null) ? args.identity : null;
 	if (identity != "router" && identity != "owner")
@@ -59,12 +67,14 @@ function ownerAck(ctx, args) {
 	return { ack: true };
 }
 
-function capturedAt(ctx, id, token) {
+function capturedRecord(ctx, id, token) {
 	let record = ctx.captures.read(token);
-	if (record == null || record.sub != id || record.state != "captured")
-		return null;
-	ctx.captures.remove(token);
-	return record.captured_at;
+	return (record != null && record.sub == id && record.state == "captured") ? record : null;
+}
+
+function keptCapturedAt(ctx, id) {
+	let previous = ctx.loadOwner(id);
+	return (previous != null && previous.source == "capture") ? previous.captured_at : null;
 }
 
 function ownerSave(ctx, args) {
@@ -79,11 +89,18 @@ function ownerSave(ctx, args) {
 	let checked = validateHeaders(args.headers);
 	if (checked.error != null)
 		return checked;
-	let captured = (source == "capture" && args.token != null) ? capturedAt(ctx, s.id, args.token) : null;
-	let saved = ctx.saveOwner(s.id, { v: 1, source: source, saved_at: ctx.now(), captured_at: captured, headers: checked.headers });
-	if (saved == null)
+	let edit = args.token == null || args.token == "";
+	let out = ctx.captures.locked(function() {
+		let record = (source == "capture" && !edit) ? capturedRecord(ctx, s.id, args.token) : null;
+		let captured = record != null ? record.captured_at : (source == "capture" && edit ? keptCapturedAt(ctx, s.id) : null);
+		let saved = ctx.saveOwner(s.id, { v: 1, source: source, saved_at: ctx.now(), captured_at: captured, headers: checked.headers });
+		return { saved: saved, record: record };
+	});
+	if (out.saved == null)
 		return { error: "owner_store_failed" };
-	return { owner: ownerView(saved) };
+	if (out.record != null)
+		ctx.captures.remove(args.token);
+	return { owner: ownerView(out.saved) };
 }
 
 function ownerDelete(ctx, args) {
@@ -96,4 +113,4 @@ function ownerDelete(ctx, args) {
 	return { identity: "router" };
 }
 
-export { subject, sweepOrphans, subscriptionIdentity, identitySet, ownerAck, ownerSave, ownerDelete };
+export { subject, sweepOrphans, subscriptionIdentity, ownerMissing, identitySet, ownerAck, ownerSave, ownerDelete };

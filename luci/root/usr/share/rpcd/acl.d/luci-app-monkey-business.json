@@ -28,6 +28,7 @@
 					"subscription_hwid",
 					"subscription_identity",
 					"subscription_identity_set",
+					"subscription_owner_missing",
 					"subscription_owner_ack",
 					"subscription_owner_save",
 					"subscription_owner_delete",

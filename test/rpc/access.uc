@@ -42,7 +42,7 @@ assert(hwid[0] == 0 && hwid[1].error == 'invalid send', 'writer subscription_hwi
 let identity = call('monkey-business', 'subscription_identity_set', {}, writer);
 assert(identity[0] == 0 && identity[1].error == 'invalid identity', 'writer subscription_identity_set dispatch positive control failed');
 for (let method in ['availability_start', 'availability_cancel', 'availability_settings_get', 'availability_settings_apply', 'servers_order_apply', 'check_exit', 'subscription_hwid',
-	'subscription_identity', 'subscription_identity_set', 'subscription_owner_ack', 'subscription_owner_save', 'subscription_owner_delete',
+	'subscription_identity', 'subscription_identity_set', 'subscription_owner_missing', 'subscription_owner_ack', 'subscription_owner_save', 'subscription_owner_delete',
 	'owner_capture_start', 'owner_capture_poll', 'owner_capture_cancel'])
 	assert(call('monkey-business', method, {}, reader)[0] != 0, 'read-only dispatch allowed ' + method);
 for (let method in ['servers_ping', 'server_ping', 'subscription_ping']) {

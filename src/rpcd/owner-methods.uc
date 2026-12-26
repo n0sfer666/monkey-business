@@ -1,4 +1,4 @@
-import { subscriptionIdentity, identitySet, ownerAck, ownerSave, ownerDelete } from "./owner-rpc.uc";
+import { subscriptionIdentity, ownerMissing, identitySet, ownerAck, ownerSave, ownerDelete } from "./owner-rpc.uc";
 import { captureStart, capturePoll, captureCancel } from "./owner-capture-rpc.uc";
 
 function bind(buildCtx, args, handler) {
@@ -8,6 +8,7 @@ function bind(buildCtx, args, handler) {
 function ownerMethods(buildCtx) {
 	return {
 		subscription_identity: bind(buildCtx, { sub: "" }, subscriptionIdentity),
+		subscription_owner_missing: bind(buildCtx, {}, ownerMissing),
 		subscription_identity_set: bind(buildCtx, { sub: "", identity: "" }, identitySet),
 		subscription_owner_ack: bind(buildCtx, { sub: "" }, ownerAck),
 		subscription_owner_save: bind(buildCtx, { sub: "", headers: [], source: "", token: "" }, ownerSave),
