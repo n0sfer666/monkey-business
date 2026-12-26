@@ -6,7 +6,7 @@
 Reality + VLESS + XHTTP (и hysteria2) с простым интерфейсом на LuCI — лёгкая альтернатива
 passwall / v2rayA.
 
-Версия исходников **0.2.0**: [изменения](CHANGELOG.ru.md),
+Версия исходников **1.0.0**: [изменения](CHANGELOG.ru.md),
 [проверка безопасности и ограничения](docs/security-audit.ru.md).
 
 ```

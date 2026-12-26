@@ -6,7 +6,7 @@ A minimalist VPN client for **OpenWrt / ImmortalWrt** routers (target hardware: 
 Reality + VLESS + XHTTP (and hysteria2) with a simple LuCI interface — a lightweight alternative to
 passwall / v2rayA.
 
-Source release **0.2.0**: [changes](CHANGELOG.md),
+Source release **1.0.0**: [changes](CHANGELOG.md),
 [security verification and known limits](docs/security-audit.md).
 
 ```
