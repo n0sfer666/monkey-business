@@ -507,6 +507,8 @@ if [ -s "$changed" ] || [ "$opt_in" = 1 ]; then
 fi
 snapshot > "$stage/vpn-after"
 if ! { cmp -s "$stage/vpn-before" "$stage/vpn-after" && rpc_ok; }; then fail 'VPN baseline changed or RPC became unavailable'; fi
+(umask 022; sh /usr/share/monkey-business/capture-setup.sh apply </dev/null) ||
+	echo '   (owner capture endpoint unavailable; manual profile entry still works)'
 # LuCI derives its resource URL version from the package database mtime.
 # Publish it only after the release passed its health checks; never edit the database contents.
 for stamp in /lib/apk/db/installed /usr/lib/opkg/status; do

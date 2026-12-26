@@ -540,9 +540,12 @@ working as is — no migration.
     *+*, add a subscription from the QR code or the clipboard, wait for the *✅ Data received* node, then
     delete that subscription in Happ. Happ must send its HWID; without it the router asks you to turn it
     on and keeps waiting. The link is served by a separate uhttpd instance on port 8099
-    (`uhttpd.mb_capture`) that answers private addresses only and needs `uhttpd-mod-ucode`. The deploy
-    tries to install the module; without it the sheet says capture is unavailable and only manual entry
-    works. A phone on a guest Wi-Fi with client isolation cannot reach the link either.
+    (`uhttpd.mb_capture`) that answers private addresses only and needs `uhttpd-mod-ucode`. `make
+    deploy` and `make update` install a module build that matches the installed uhttpd; on a
+    mismatch they leave capture off and print the command to bring both to one build: `apk update &&
+    apk add -u uhttpd uhttpd-mod-ubus uhttpd-mod-ucode`, then repeat `make update`. Without the
+    module the sheet says capture is unavailable and only manual entry works. A phone on a guest
+    Wi-Fi with client isolation cannot reach the link either.
   - *Enter manually*: header name and value rows; `x-hwid` is required, transport headers (`host`,
     `cookie`, `accept-encoding` and similar) are not allowed.
 

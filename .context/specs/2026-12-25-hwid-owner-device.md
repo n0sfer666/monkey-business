@@ -128,10 +128,19 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
   `ucode_prefix '/mb-capture=/usr/share/monkey-business/capture.uc'`. Только если есть
   `/usr/lib/uhttpd_ucode.so` и хендлер компилируется (`ucode -T`); иначе секция удаляется →
   `capture_unavailable`, ручной ввод работает. `uhttpd.main` не трогается.
-  Вызов: `capture-setup.sh apply` в `deploy-vm.sh` (uci-defaults удалён в S5: его никто не
-  разворачивал; deploy перед этим пробует `apk add uhttpd-mod-ucode`, неудача — warn, деплой идёт
-  дальше) (register + `ubus call service delete` инстанса + `uhttpd reload`: плановый рестарт
-  без счётчика respawn procd, LuCI не перезапускается).
+  Вызов: `capture-setup.sh apply` в `deploy-vm.sh` и `update-remote.sh` (uci-defaults удалён в S5:
+  его никто не разворачивал; в deploy пропускается, если запланирован ребут после ubus-wedge).
+  Порядок `apply`: `capture-module.sh ensure` → register (или unregister, если модуль не годится) →
+  reload (`uhttpd reload`, LuCI не перезапускается; `ubus call service delete` инстанса `mb_capture` —
+  пустой: procd зовёт инстансы `instance1`/`instance2`, баг вне этой задачи) → проба
+  `curl 127.0.0.1:8099/mb-capture/` до 10 с → нет ответа — unregister + reload → `capture_unavailable`.
+  Неудача — warn, деплой/update идут дальше.
+  `capture-module.sh ensure`: модуль годится, только если его сборка совпадает с установленным
+  `uhttpd` (2026-12-26 на R2S: модуль 2026.11.05 в uhttpd 2026.06.16 — `Unable to open ucode handler:
+  Bad address`, а зависимость в apk без версии). Нет модуля и есть та же сборка в индексе —
+  `apk add uhttpd-mod-ucode=<версия uhttpd>`, затем `apk add uhttpd-mod-ucode` (снимает пин из
+  `/etc/apk/world`, иначе `apk upgrade` разведёт модуль и uhttpd); иначе warn с командой
+  `apk update && apk add -u uhttpd uhttpd-mod-ubus uhttpd-mod-ucode`.
 - Устройство плагина (проверено по `ucode.c`): файл компилируется в template-режиме (начинается с
   `{%`), колбэк — глобальная `handle_request(env)`, ответ только через `uhttpd.send()` (stdout =
   /dev/null). Хендлер выполняется один раз в главном процессе при старте инстанса, запросы — в
@@ -336,5 +345,6 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 - Шлёт ли Happ что-то кроме `x-hwid`/`x-device-*`/`user-agent` и в каком формате UA — узнаем первым
   живым захватом; denylist может потребовать дополнения.
 - Принимает ли Happ `http://` URL подписки — живой чек-лист.
-- Есть ли `uhttpd-mod-ucode` в образе R2S и dev-VM — в S3 не проверено (сессия без стенда), первый пункт T3 в S5:
-  `ls /usr/lib/uhttpd_ucode.so`, `uci show uhttpd.mb_capture` после деплоя.
+- ~~Есть ли `uhttpd-mod-ucode` в образе R2S~~ — нет в образе, в репозитории есть (2026-12-26); ставится
+  только при `uhttpd` той же сборки, см. «Вызов» в хендлере захвата.
+- Есть ли совпадающая сборка `uhttpd-mod-ucode` в образе dev-VM — не проверено.
