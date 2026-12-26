@@ -275,3 +275,264 @@ msgstr "Не удалось обновить подписку «%s»: %s"
 
 msgid "Couldn't fetch the subscription"
 msgstr "Не удалось загрузить подписку"
+
+msgid "Enter a header name"
+msgstr "Введите имя заголовка"
+
+msgid "Use Latin letters, digits and hyphens, up to 64 characters"
+msgstr "Латинские буквы, цифры и дефис, до 64 символов"
+
+msgid "%s is a transport header: the router sets its own, it must not be repeated"
+msgstr "%s — транспортный заголовок: роутер подставит свой, повторять его нельзя"
+
+msgid "%s is already in the list"
+msgstr "%s уже есть в списке"
+
+msgid "The value must be 1 to 256 characters long"
+msgstr "Значение — от 1 до 256 символов"
+
+msgid "Only Latin letters, digits and ASCII symbols are allowed"
+msgstr "Допустимы только латинские буквы, цифры и символы ASCII"
+
+msgid "The device ID is 10 to 64 Latin letters, digits, “=” or “-”"
+msgstr "ID устройства — от 10 до 64 латинских букв, цифр, «=» или «-»"
+
+msgid "Captured from the device %s"
+msgstr "Захвачено с устройства %s"
+
+msgid "Entered manually"
+msgstr "Введён вручную"
+
+msgid "captured %s"
+msgstr "захвачен %s"
+
+msgid "Profile saved %s"
+msgstr "Профиль сохранён %s"
+
+msgid "check the values before saving"
+msgstr "проверьте значения перед сохранением"
+
+msgid "x-hwid is required"
+msgstr "x-hwid обязателен"
+
+msgid "The provider rejected the owner device profile: placeholders came instead of servers. The server list is unchanged, the profile is saved."
+msgstr "Провайдер отверг профиль устройства владельца: вместо серверов пришли заглушки. Список серверов не изменён, профиль сохранён."
+
+msgid "The owner device profile is missing or damaged. Capture or enter it again."
+msgstr "Профиль устройства владельца отсутствует или повреждён. Захватите или введите его заново."
+
+msgid "The test stand sends the owner device profile only to a private address."
+msgstr "Стенд отправляет профиль устройства владельца только на частный адрес."
+
+msgid "Confirm that you understand the risk of the subscription being blocked."
+msgstr "Подтвердите, что понимаете риск блокировки подписки."
+
+msgid "The router rejected one of the headers."
+msgstr "Роутер отклонил один из заголовков."
+
+msgid "The router couldn't save the profile. Check that storage has free space and is writable."
+msgstr "Роутер не смог сохранить профиль. Проверьте, что в хранилище есть место и оно доступно для записи."
+
+msgid "Capture is unavailable on this router."
+msgstr "Захват недоступен на этом роутере."
+
+msgid "Too many captures are running. Wait a few minutes and try again."
+msgstr "Запущено слишком много захватов. Подождите несколько минут и попробуйте снова."
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "%s left"
+msgstr "ещё %s"
+
+msgid "New link"
+msgstr "Новая ссылка"
+
+msgid "Link expired"
+msgstr "Ссылка истекла"
+
+msgid "Time is up, the link no longer works"
+msgstr "Время вышло, ссылка больше не работает"
+
+msgid "Enter manually"
+msgstr "Ввести вручную"
+
+msgid "Link is stale"
+msgstr "Ссылка устарела"
+
+msgid "Another capture replaced this link or the router restarted"
+msgstr "Ссылку заменил другой захват или роутер перезагрузился"
+
+msgid "In Happ: “+” → add a subscription from a QR code or from the clipboard"
+msgstr "В Happ: «+» → добавить подписку из QR-кода или из буфера обмена"
+
+msgid "Wait for the “✅ Data received” node in Happ"
+msgstr "Дождитесь в Happ узла «✅ Данные получены»"
+
+msgid "Delete this subscription in Happ, it is no longer needed"
+msgstr "Удалите эту подписку в Happ — она больше не нужна"
+
+msgid "Link for Happ"
+msgstr "Ссылка для Happ"
+
+msgid "Copy"
+msgstr "Копировать"
+
+msgid "Link copied"
+msgstr "Ссылка скопирована"
+
+msgid "Copy it manually"
+msgstr "Скопируйте вручную"
+
+msgid "QR code of the link for Happ"
+msgstr "QR-код ссылки для Happ"
+
+msgid "Creating a link…"
+msgstr "Создаю ссылку…"
+
+msgid "Happ opened the link without a device ID. Turn on HWID sending in Happ and refresh this subscription."
+msgstr "Happ открыл ссылку без ID устройства. Включите в Happ отправку HWID и обновите эту подписку."
+
+msgid "Waiting for a request from Happ…"
+msgstr "Жду запрос от Happ…"
+
+msgid "Capture is unavailable: the router has no "
+msgstr "Захват недоступен: на роутере нет модуля "
+
+msgid " module, so nothing can accept the request from Happ. You can enter the headers manually."
+msgstr ", принять запрос от Happ некому. Заголовки можно ввести вручную."
+
+msgid "Profile saved and verified: %d servers received."
+msgstr "Профиль сохранён и проверен: получено серверов — %d."
+
+msgid "Save and verify"
+msgstr "Сохранить и проверить"
+
+msgid "Verifying…"
+msgstr "Проверяю…"
+
+msgid "Add header"
+msgstr "Добавить заголовок"
+
+msgid "%d of %d"
+msgstr "%d из %d"
+
+msgid "Not accepted from Happ: %s"
+msgstr "Не принято от Happ: %s"
+
+msgid "header"
+msgstr "заголовка"
+
+msgid "Value of %s"
+msgstr "Значение %s"
+
+msgid "Remove header %s"
+msgstr "Удалить заголовок %s"
+
+msgid "Header name"
+msgstr "Имя заголовка"
+
+msgid "Discard the changes?"
+msgstr "Отменить изменения?"
+
+msgid "The headers you entered will not be saved."
+msgstr "Введённые заголовки не сохранятся."
+
+msgid "Keep editing"
+msgstr "Продолжить правку"
+
+msgid "Discard"
+msgstr "Отменить"
+
+msgid "Hide ID"
+msgstr "Скрыть ID"
+
+msgid "Show ID"
+msgstr "Показать ID"
+
+msgid "Now sent: "
+msgstr "Сейчас отправляется: "
+
+msgid "the owner device profile"
+msgstr "профиль устройства владельца"
+
+msgid "the router ID"
+msgstr "ID роутера"
+
+msgid "Whose ID to send"
+msgstr "Чей ID отправлять"
+
+msgid "Router"
+msgstr "Роутер"
+
+msgid "Owner device"
+msgstr "Устройство владельца"
+
+msgid "Delete the owner device profile?"
+msgstr "Удалить профиль устройства владельца?"
+
+msgid "The router will send its own ID again. To use the owner device later, capture or enter the headers again."
+msgstr "Роутер снова будет отправлять свой ID. Чтобы потом вернуть устройство владельца, захватите или введите заголовки заново."
+
+msgid "Delete profile"
+msgstr "Удалить профиль"
+
+msgid "Recapture"
+msgstr "Перезахватить"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Capture from the device"
+msgstr "Захватить с устройства"
+
+msgid "The router shows a QR code. Add it to Happ as a subscription and the router records the headers Happ sends."
+msgstr "Роутер покажет QR-код. Добавьте его в Happ как подписку — роутер запишет заголовки, которые шлёт Happ."
+
+msgid "Fill in the headers yourself. x-hwid, the device ID from Happ, is required."
+msgstr "Заполните заголовки сами. Обязателен x-hwid — ID устройства из Happ."
+
+msgid "I understand the risk of the subscription being blocked"
+msgstr "Понимаю риск блокировки подписки"
+
+msgid "Device ID for the provider"
+msgstr "ID устройства для провайдера"
+
+msgid "%s · which headers the router sends when fetching the subscription"
+msgstr "%s · какие заголовки роутер шлёт при загрузке подписки"
+
+msgid "The subscription was deleted."
+msgstr "Подписка удалена."
+
+msgid "Profile not deleted: "
+msgstr "Профиль не удалён: "
+
+msgid "This bypasses the provider terms:"
+msgstr "Это обход условий провайдера:"
+
+msgid "the router poses as your device. The provider may detect it (a different TLS fingerprint, one device from two IPs when you are away) and block the subscription. If the router has already sent its own ID, remove its device in the provider account."
+msgstr "роутер выдаёт себя за ваше устройство. Провайдер может это распознать (другой TLS-отпечаток, одно устройство с двух IP, когда вы не дома) и заблокировать подписку. Если раньше роутер уже отправлял свой ID, удалите его устройство в кабинете провайдера."
+
+msgid "These headers are sent with every subscription fetch while the HWID switch is on."
+msgstr "Эти заголовки уходят при каждой загрузке подписки, пока включён переключатель HWID."
+
+msgid "The test stand does not send HWID"
+msgstr "На стенде HWID не отправляется"
+
+msgid "No ID source found on this hardware"
+msgstr "На этом железе не найден источник ID"
+
+msgid "The owner device profile is sent: the Happ headers from your phone."
+msgstr "Отправляется профиль устройства владельца: заголовки Happ с вашего телефона."
+
+msgid "Configure the device ID sent"
+msgstr "Настроить отправку ID устройства"
+
+msgid "the owner device profile is sent"
+msgstr "отправляется профиль устройства владельца"
+
+msgid "Device ID settings are unavailable: "
+msgstr "Настройки ID устройства недоступны: "
+
+msgid "Reload failed: "
+msgstr "Не удалось перезагрузить данные: "
