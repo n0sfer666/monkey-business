@@ -1,3 +1,0 @@
-#!/bin/sh
-sh /usr/share/monkey-business/capture-setup.sh register
-exit 0

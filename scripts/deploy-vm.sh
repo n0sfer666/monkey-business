@@ -326,6 +326,11 @@ $SSH $SSH_OPTS -p "$PORT" "$HOST" "MB_REMOTE_STAGE='$remote_stage' MB_DEVICE_ACT
 			echo "!! почини сеть/репозитории и повтори деплой; MB_ALLOW_MISSING=1 — продолжить как есть." >&2
 			if [ "${MB_ALLOW_MISSING:-0}" != 1 ]; then exit 1; fi
 		fi
+
+		if ! pkg_have uhttpd-mod-ucode; then
+			echo ">> installing uhttpd-mod-ucode (owner capture endpoint, optional)"
+			pkg_add uhttpd-mod-ucode || echo "   ! uhttpd-mod-ucode: not installed, owner capture stays unavailable (manual entry works)"
+		fi
 	fi
 	rm -rf /www/luci-static/resources/view/monkey-business
  if [ -e /etc/config/monkey-business ] || [ -L /etc/config/monkey-business ]; then
