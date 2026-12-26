@@ -15,8 +15,7 @@ ip -n mb-lan-client link set lo up
 ip -n mb-lan-client addr add 10.19.0.2/24 dev mb-lan-peer
 ip -n mb-lan-client link set mb-lan-peer up
 ip -n mb-lan-client route add default via 10.19.0.1
-/etc/init.d/dnsmasq stop
-/tmp/mb-relay-client dns-server >/tmp/mb-lan-dns.log 2>&1 &
+ip netns exec mb-lan-client /tmp/mb-relay-client dns-server >/tmp/mb-lan-dns.log 2>&1 &
 dns_pid=$!
 trap 'kill "$dns_pid" 2>/dev/null || true; wait "$dns_pid" 2>/dev/null || true; cleanup' EXIT
 ucode /tmp/mb-native/test/native/lan.uc

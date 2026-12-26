@@ -4,6 +4,7 @@
 'require view.monkey-business.subs as subs';
 'require view.monkey-business.kit.style as style';
 'require view.monkey-business.kit.notify as notice';
+'require view.monkey-business.model.switch-notice as messages';
 
 style.add(
   'dash-sub',
@@ -45,29 +46,30 @@ function fill(select, list) {
   });
 }
 
-function switchTo(select, back) {
+function switchTo(select, subscriptions) {
+  var wanted = select.value;
+
   select.disabled = true;
 
-  return api
-    .subscriptionSelect(select.value)
-    .then(function (res) {
-      if (!(res && res.error)) return window.location.reload();
-      select.value = back;
-      notice.show(_('Subscription not switched: ') + res.error, 'warning');
-    })
-    .catch(function (e) {
-      select.value = back;
-      notice.show(
-        _('No answer yet, the switch may still be applying; the status refreshes on its own: ') + e,
-        'warning',
-      );
-    });
+  return api.subscriptionSelect(wanted).then(
+    function (res) {
+      if (res && res.error) return notice.report(messages.rejected('subscription', res.error_code));
+      if (!res || res.ok !== true || res.active_sub !== wanted) return notice.report(messages.unknown());
+      var fallback = messages.subscriptionFallback(res, wanted, subscriptions);
+
+      if (fallback) notice.report(fallback);
+    },
+    function (error) {
+      notice.report(messages.requestError('subscription', error));
+    },
+  );
 }
 
 return baseclass.extend({
-  render: function (st, readonly) {
+  render: function (st, readonly, onDone) {
     var active = st.active_sub;
     var shown = null;
+    var subscriptions = [];
     var select = E('select', { id: 'mb-dash-sub', class: 'mb-input mb-dash-sub', disabled: readonly ? '' : null });
     var wide = E('span', { class: 'mb-muted mb-dash-wide' });
     var narrow = E('span', { class: 'mb-dash-narrow' });
@@ -82,9 +84,12 @@ return baseclass.extend({
 
     select.addEventListener('change', function () {
       switching = true;
-      switchTo(select, active).finally(function () {
+      switchTo(select, subscriptions).finally(function () {
         switching = false;
         select.disabled = !!readonly;
+        select.value = active;
+
+        return onDone ? onDone() : window.location.reload();
       });
     });
 
@@ -96,14 +101,16 @@ return baseclass.extend({
         })
         .join(' ');
       var focused = document.activeElement === select;
+      var changed = active !== cur.active_sub;
 
+      subscriptions = list;
       active = cur.active_sub;
       box.hidden = list.length === 0;
       if (!focused && ids !== shown) {
         fill(select, list);
         shown = ids;
       }
-      if (!focused && !switching) select.value = active;
+      if ((!focused || changed) && !switching) select.value = active;
       wide.textContent = reserveText(list);
       narrow.textContent = list.length > 1 ? ' · ' + reserveText(list) : '';
       auto.textContent = autoText(cur);

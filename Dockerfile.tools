@@ -1,0 +1,18 @@
+FROM --platform=linux/arm64 alpine:edge
+
+ARG LUCI=6ebcfe66eca2f9b6c5ef41c8992fa190f499436d
+
+RUN apk add --no-cache gcc musl-dev make \
+ && mkdir -p /src/lib /src/contrib \
+ && cd /src \
+ && for f in Makefile po2lmo.c lib/lmo.c lib/lmo.h lib/plural_formula.y contrib/lemon.c contrib/lempar.c; do \
+      wget -q -O "$f" "https://cdn.jsdelivr.net/gh/openwrt/luci@$LUCI/modules/luci-base/src/$f" \
+      || wget -q -O "$f" "https://raw.githubusercontent.com/openwrt/luci/$LUCI/modules/luci-base/src/$f" \
+      || exit 1; \
+    done \
+ && make po2lmo \
+ && install -m 755 po2lmo /usr/local/bin/po2lmo \
+ && cd / \
+ && rm -rf /src
+
+WORKDIR /w

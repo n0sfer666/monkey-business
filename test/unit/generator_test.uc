@@ -1,9 +1,11 @@
 import { test, assert, assertEq, assertThrows, run } from "../harness.uc";
 import { parse } from "../../src/parser/subscription.uc";
-import { generate } from "../../src/generator/xray.uc";
+import { generate, generateProbe, generateDirectDns } from "../../src/generator/xray.uc";
 import { buildRouting } from "../../src/generator/routing.uc";
 import { buildStreamSettings } from "../../src/generator/outbounds.uc";
 import { buildDns } from "../../src/generator/dns.uc";
+import { validateDohBackup } from "../../src/generator/doh-backup.uc";
+import { validateDnsProfile } from "../../src/generator/direct-dns.uc";
 import { readfile } from "fs";
 
 const SERVERS = parse(readfile("test/fixtures/sub_urilist.txt")).servers;
@@ -67,7 +69,7 @@ test("routing mode: gfwlist cn proxies the gfw list", function() {
 test("routing mode: gfwlist ru/ir has no blocked list, only custom proxy", function() {
 	for (let region in ["ru", "ir"]) {
 		let r = buildRouting({ routing_mode: "gfwlist", local_region: region, ipv6_block: "0", custom_proxy: "x.com" });
-		assertEq(r.rules[0], { type: "field", domain: ["x.com"], outboundTag: "proxy" });
+		assertEq(r.rules[0], { type: "field", domain: ["x.com"], outboundTag: "proxy", inboundTag: ["tproxy-in", "socks-test"] });
 		for (let rule in r.rules)
 			if (exists(rule, "domain"))
 				for (let v in rule.domain)
@@ -276,17 +278,17 @@ test("dns mode doh: single DoH server, no direct region resolve", function() {
 
 test("dns resolves VPN server domain directly (bootstrap, split)", function() {
 	let d = buildDns({ direct_dns: "77.88.8.8", doh_url: "https://1.1.1.1/dns-query" }, "ru", "1",
-		{ address: "tds.vpnon-connect.tech" });
+		{ address: "tds.example.net" });
 	// домен сервера — первым в direct-резолвере, чтобы туннель поднялся без резолва через себя
 	assertEq(d.servers[0].address, "77.88.8.8");
-	assertEq(d.servers[0].domains[0], "full:tds.vpnon-connect.tech");
+	assertEq(d.servers[0].domains[0], "full:tds.example.net");
 	assert(index(d.servers[0].domains, "geosite:category-ru") >= 0, "region resolve kept");
 });
 
 test("dns bootstrap also in doh mode", function() {
 	let d = buildDns({ mode: "doh", direct_dns: "77.88.8.8", doh_url: "https://1.1.1.1/dns-query" }, "ru", "1",
-		{ address: "tds.vpnon-connect.tech" });
-	assertEq(d.servers[0].domains, ["full:tds.vpnon-connect.tech"]);
+		{ address: "tds.example.net" });
+	assertEq(d.servers[0].domains, ["full:tds.example.net"]);
 	assertEq(d.servers[0].address, "77.88.8.8");
 	assertEq(d.servers[1], "https://1.1.1.1/dns-query");
 });
@@ -295,6 +297,100 @@ test("dns no bootstrap entry for IP-address server", function() {
 	let d = buildDns({ direct_dns: "77.88.8.8", doh_url: "https://1.1.1.1/dns-query" }, "ru", "1",
 		{ address: "203.0.113.5" });
 	assertEq(d.servers[0].domains, ["geosite:private", "geosite:category-ru"]);
+});
+
+test("DNS backup preflight rejects invalid or Google URLs without reading the Xray version", function() {
+	function unexpected() { die("unexpected Xray version read"); }
+	assertEq(validateDohBackup({ doh_url: "localhost" }, unexpected), null);
+	assertEq(validateDohBackup({ doh_backup: "0", doh_url: "localhost" }, unexpected), null);
+	for (let url in [
+		"localhost", "http://resolver.example/dns-query", "https+local://resolver.example/dns-query",
+		"https:///dns-query", "https://resolver..example/dns-query", "https://resolver.example:65536/dns-query",
+		"https://user@resolver.example/dns-query", "https://resolver.example/%ZZ",
+		"https://DNS.Google.:443/dns-query", "https://8.8.8.8./dns-query", "https://8.8.4.4/dns-query",
+		"https://0x8080808/dns-query", "https://[::ffff:8.8.8.8]/dns-query",
+		"https://[2001:4860:4860:0:0:0:0:8844]/dns-query",
+	])
+		assertEq(validateDohBackup({ doh_backup: "1", doh_url: url }, unexpected), "invalid_doh_backup_url", url);
+});
+
+test("DNS backup requires a verified or newer Xray version", function() {
+	let dns = { doh_backup: "1" };
+	for (let version in [null, "Xray 26.9.99", "Xray 26.10.30", "Xray 26.10.31-dev", "unknown"])
+		assertEq(validateDohBackup(dns, () => version), "doh_backup_xray_unsupported");
+	for (let version in ["Xray 26.10.31 (Xray, Penetrates Everything.) a4a3dff", "Xray 26.11.2", "Xray 27.1.1"])
+		assertEq(validateDohBackup(dns, () => version), null);
+	for (let url in ["https://resolver.example:8443/dns-query?opaque=%20", "https://1.1.1.1/dns-query",
+		"https://[2001:db8::1]/dns-query"])
+		assertEq(validateDohBackup({ doh_backup: true, doh_url: url }, () => "Xray 26.10.31"), null, url);
+});
+
+test("live DNS backup is sequential and only service DoH tags bypass routing exceptions", function() {
+	let primary = "https://8.8.4.5/custom", direct = "8.8.4.5";
+	let server = { ...SERVER_A, address: "vpn.example" };
+	for (let mode in ["split", "doh"]) {
+		let dns = { mode: mode, doh_url: primary, direct_dns: direct, doh_backup: "1" };
+		let config = { server: server, dns: dns, dns_transparent: true,
+			global: { routing_mode: "gfwlist", local_region: "cn", custom_direct: "8.8.4.5\n8.8.8.8" } };
+		let generated = generate(config);
+		let domains = mode == "split" ? ["full:vpn.example", "geosite:private", "geosite:cn"] : ["full:vpn.example"];
+		assertEq(generated.dns, { servers: [
+			{ address: direct, domains: domains, skipFallback: true },
+			{ address: primary, tag: "doh-primary", timeoutMs: 4000, domains: domains, skipFallback: true, finalQuery: true },
+			{ address: primary, tag: "doh-primary", timeoutMs: 4000 },
+			{ address: "https://8.8.8.8/dns-query", tag: "doh-backup", timeoutMs: 4000 },
+		], queryStrategy: "UseIPv4" });
+		assertEq(generated.routing.rules[0], { type: "field", inboundTag: ["dns-in"], outboundTag: "dns-out" });
+		assertEq(generated.routing.rules[1],
+			{ type: "field", inboundTag: ["doh-primary", "doh-backup"], outboundTag: "proxy" });
+		assertEq(generated.routing.rules[3], { type: "field", ip: [direct], outboundTag: "direct" });
+		let probe = generateProbe(config);
+		dns.doh_backup = "0";
+		assertEq(probe, generateProbe(config), "probes must not opt in");
+		let legacy = generate(config);
+		delete dns.doh_backup;
+		assertEq(generate(config), legacy, "missing and explicit opt-out are identical");
+		assertEq(legacy.dns.servers, [{ address: direct, domains: domains, skipFallback: true }, primary]);
+		assertEq(legacy.routing.rules[1].inboundTag, ["tproxy-in", "socks-test"]);
+	}
+});
+
+test("a potentially localhost Direct DNS client adds Xray's implicit rules only to the final primary", function() {
+	let primary = "https://1.1.1.1/dns-query";
+	let local = ["regexp:^[^.]+$", "domain:local", "domain:localdomain", "domain:localhost", "domain:lan",
+		"domain:home.arpa", "domain:example", "domain:invalid", "domain:test"];
+	for (let mode in ["split", "doh"]) {
+		let explicit = mode == "split" ? ["full:vpn.example", "geosite:private"] : ["full:vpn.example"];
+		for (let address in ["localhost", "LoCaLhOsT", "[ \tlocalhost\u00a0]", "localhost#", "env:TEST_DIRECT_DNS",
+			"127.0.0.1", "localhost.", "https+local://localhost/dns-query"]) {
+			let dns = { mode: mode, direct_dns: address };
+			let servers = buildDns(dns, "other", "1", { address: "vpn.example" }, true).servers;
+			let restricted = index(["127.0.0.1", "localhost.", "https+local://localhost/dns-query"], address) < 0
+				? [...local, ...explicit] : explicit;
+			assertEq(servers, [
+				{ address: address, domains: explicit, skipFallback: true },
+				{ address: primary, tag: "doh-primary", timeoutMs: 4000, domains: restricted,
+					skipFallback: true, finalQuery: true },
+				{ address: primary, tag: "doh-primary", timeoutMs: 4000 },
+				{ address: "https://8.8.8.8/dns-query", tag: "doh-backup", timeoutMs: 4000 },
+			], mode + ": " + address);
+			assertEq(buildDns(dns, "other", "1", { address: "vpn.example" }).servers,
+				[{ address: address, domains: explicit, skipFallback: true }, primary], mode + ": opt-out");
+		}
+	}
+});
+
+test("DNS backup without a bootstrap domain never adds a Direct DNS client in doh mode", function() {
+	let server = { ...SERVER_A, address: "203.0.113.5" };
+	let config = { server: server, dns: { mode: "doh", direct_dns: "localhost", doh_backup: "1" } };
+	assertEq(generate(config).dns.servers, [
+		{ address: "https://1.1.1.1/dns-query", tag: "doh-primary", timeoutMs: 4000 },
+		{ address: "https://8.8.8.8/dns-query", tag: "doh-backup", timeoutMs: 4000 },
+	]);
+	config.dns.doh_url = "https+local://resolver.example/dns-query";
+	assertThrows(() => generate(config));
+	config.dns.doh_backup = "0";
+	assertEq(generate(config).dns.servers, ["https+local://resolver.example/dns-query"]);
 });
 
 test("xhttp padding omitted by default", function() {
@@ -358,12 +454,73 @@ test("no socks inbound by default", function() {
 	assertEq(out.inbounds[0].tag, "tproxy-in");
 });
 
-test("custom lists ignored in global mode", function() {
-	let r = buildRouting({ routing_mode: "global", custom_direct: "example.com", custom_proxy: "x.com",
-		ipv6_block: "0" });
-	for (let rule in r.rules)
-		assert(!(exists(rule, "domain") && index(rule.domain, "example.com") >= 0), "no custom rule in global");
-	assertEq(r.rules[0].ip, ["geoip:private"]);
+test("custom lists override every routing preset", function() {
+	for (let mode in ["global", "bypass-local", "gfwlist"]) {
+		let r = buildRouting({ routing_mode: mode, custom_direct: "example.com\n198.51.100.0/24",
+			custom_proxy: "x.com\n203.0.113.0/24", ipv6_block: "1" });
+		assertEq(r.rules[0].domain, ["example.com"]);
+		assertEq(r.rules[0].inboundTag, ["tproxy-in", "socks-test"]);
+		assertEq(r.rules[0].outboundTag, "direct");
+		assertEq(r.rules[1].ip, ["198.51.100.0/24"]);
+		assertEq(r.rules[2].domain, ["x.com"]);
+		assertEq(r.rules[2].outboundTag, "proxy");
+		assertEq(r.rules[3].ip, ["203.0.113.0/24"]);
+		assertEq(r.rules[4].outboundTag, "block");
+	}
+});
+
+test("custom proxy cannot hijack bootstrap DNS or health identity", function() {
+	let out = generate({ global: { routing_mode: "global", custom_proxy: "8.8.8.8" },
+		server: SERVER_A, dns: { direct_dns: "8.8.8.8" },
+		health: { port: 12099, credentials: { user: "0123456789abcdef0123456789abcdef", pass: "abcdef0123456789abcdef0123456789" } } });
+	assertEq(out.routing.rules[0].inboundTag, ["health"]);
+	assertEq(out.routing.rules[0].outboundTag, "proxy");
+	assertEq(out.routing.rules[1].inboundTag, ["tproxy-in", "socks-test"]);
+	assertEq(out.routing.rules[1].ip, ["8.8.8.8"]);
+	assertEq(out.routing.rules[1].outboundTag, "proxy");
+	assertEq(out.routing.rules[2].ip, ["8.8.8.8"]);
+	assertEq(out.routing.rules[2].outboundTag, "direct");
+	assert(!exists(out.routing.rules[2], "inboundTag"), "bootstrap is independent of user inbound lists");
+});
+
+test("explicit direct reserve validates the effective DNS profile", function() {
+	let version = () => "Xray 26.10.31";
+	let legacy = { direct_dns: "localhost", doh_url: "https+local://resolver.example/q", direct_dns_backup: "" };
+	assertEq(validateDnsProfile(legacy, () => die("legacy must not check Xray")), null);
+	let dns = { direct_dns: "10.1.2.3", direct_dns_backup: "10.1.2.4", doh_url: "https://resolver.example:8443/x" };
+	assertEq(validateDnsProfile(dns, version), null);
+	assertEq(validateDnsProfile(dns, () => "Xray 26.10.30"), "direct_dns_backup_xray_unsupported");
+	assertEq(validateDnsProfile(dns, version, ["10.1.2.4"]), "invalid_direct_dns_backup");
+	assertEq(validateDnsProfile(dns, version, [], { tproxy_port: "15355" }), "direct_dns_port_conflict");
+	for (let reserve in ["", "10.1.2.3", "127.1.2.3", "224.1.2.3", "0.0.0.0", "10.1.2.04", "2001:db8::2", "resolver.example"])
+		assertEq(validateDnsProfile({ ...dns, direct_dns_backup: reserve }, version),
+			reserve == "" ? null : "invalid_direct_dns_backup");
+	assertEq(validateDnsProfile({ ...dns, doh_url: "https+local://resolver.example/q" }, version), "invalid_direct_dns_backup_doh_url");
+});
+
+test("independent DNS uses fixed tunnel relays and isolates the exact direct scope", function() {
+	let server = { ...SERVER_A, address: "vpn.example" };
+	let config = { server, dns_transparent: true, global: { local_region: "ru", custom_direct: "my-host.example" },
+		dns: { mode: "split", direct_dns: "10.1.2.3", direct_dns_backup: "10.1.2.4",
+			doh_url: "https://resolver.example.:8443/q", doh_backup: "1" } };
+	let front = generateDirectDns(config), backend = generate(config);
+	assertEq(front.dns.servers[0].domains, ["full:vpn.example", "geosite:private", "geosite:category-ru"]);
+	assertEq(front.dns.servers[1].domains, front.dns.servers[0].domains);
+	assert(front.dns.servers[0].skipFallback && front.dns.servers[1].skipFallback && front.dns.servers[1].finalQuery);
+	assertEq(front.dns.servers[0].timeoutMs, 800);
+	assertEq(front.outbounds[0].protocol, "blackhole");
+	assertEq(front.inbounds[0].port, 5301);
+	assert(!length(filter(backend.inbounds, item => item.tag == "dns-in")));
+	let relays = filter(backend.inbounds, item => substr(item.tag, 0, 6) == "relay-");
+	assertEq(map(relays, item => [item.listen, item.port, item.settings.address, item.settings.port]),
+		[["127.0.0.1", 15354, "resolver.example.", 8443], ["127.0.0.1", 15355, "8.8.8.8", 443]]);
+	config.dns.mode = "doh";
+	assertEq(generateDirectDns(config).dns.servers[1].domains, ["full:vpn.example"]);
+	config.server.address = "203.0.113.9";
+	assertEq(map(generateDirectDns(config).dns.servers, item => item.tag), ["doh-primary", "doh-backup"]);
+	config.dns.direct_dns_backup = "";
+	assertEq(generateDirectDns(config), null);
+	assertEq(filter(generate(config).inbounds, item => item.tag == "dns-in")[0].port, 5300);
 });
 
 exit(run());

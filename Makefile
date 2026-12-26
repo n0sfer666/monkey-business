@@ -3,19 +3,22 @@ INTEG := monkey-business-integ
 ROOT  := $(shell pwd)
 RUN   := docker run --rm --label monkey-business.check=1 -v $(ROOT):/w -w /w $(IMAGE) timeout 180
 
-.PHONY: help test-image test-build check lint fmt test-unit test-integ test-rpc test-native prepare-native test package deploy dev dev-console dev-status dev-ssh dev-down dev-test-split ui-diff clean
+.PHONY: help setup deps test-image test-build check lint fmt test-unit test-integ test-rpc test-native prepare-native test package deploy update dev dev-console dev-status dev-ssh dev-down dev-test-split ui-diff clean
 
 help:
 	@echo "monkey-business — targets:"
+	@echo "  make setup HOST=root@<ip>  первый запуск на Маке: Docker-образы, зависимости, вход на роутер по ключу"
+	@echo "  make deps        зависимости проверок JS (npm ci в контейнере, если нет node_modules)"
 	@echo "  make check       ucode syntax check (types-эквивалент)"
 	@echo "  make lint        shellcheck + ucode syntax + eslint"
-	@echo "  make fmt         eslint --fix + prettier --write по JS (нужен npm ci)"
+	@echo "  make fmt         eslint --fix + prettier --write по JS"
 	@echo "  make test-unit   ucode unit/snapshot tests (в контейнере)"
 	@echo "  make test-integ  netns integration (Linux/привилегированный контейнер)"
 	@echo "  make test        lint + check + test-unit"
 	@echo "  make test-build  пересобрать образ проверок (обновить alpine:edge; нужна сеть)"
 	@echo "  make package     сборка ipk (нужен OpenWrt SDK)"
-	@echo "  make deploy HOST=root@<ip>  залить/обновить на устройство (lint+check+test перед заливкой)"
+	@echo "  make deploy HOST=root@<ip>  первичная установка (lint+check+test перед заливкой)"
+	@echo "  make update HOST=root@<ip> [DIAGNOSTICS=1]  обновление без перезапуска VPN и сети"
 	@echo "  make dev           поднять стенд одной командой: VM + provision + geo из кэша + deploy + подписка (что уже сделано — пропускает)"
 	@echo "  make dev FIXTURE=1 то же + засев вариантов: вторая подписка, off, ручной, недоступный, hysteria2"
 	@echo "  make dev-down      остановить VM и сбросить её (кроме кэша образа и geo); следующий make dev — с чистого диска"
@@ -36,10 +39,16 @@ test-build:
 check: test-image
 	@$(RUN) sh scripts/check-syntax.sh
 
-lint: test-image
+setup:
+	@MB_HOST="$(HOST)" MB_PORT="$(MB_PORT)" MB_PASS="$(MB_PASS)" sh scripts/setup.sh
+
+deps: test-image
+	@[ -x node_modules/.bin/eslint ] && [ -x node_modules/.bin/prettier ] || docker run --rm --label monkey-business.check=1 --user $$(id -u):$$(id -g) -e HOME=/tmp -v $(ROOT):/w -w /w $(IMAGE) npm ci --no-audit --no-fund
+
+lint: deps
 	@$(RUN) sh scripts/lint.sh
 
-fmt: test-image
+fmt: deps
 	@$(RUN) sh scripts/js-style.sh --fix
 
 test-unit: test-image
@@ -65,6 +74,9 @@ package:
 
 deploy:
 	@MB_HOST=$(HOST) sh scripts/deploy.sh
+
+update:
+	@MB_HOST="$(HOST)" MB_UPDATE_DIAGNOSTICS="$(DIAGNOSTICS)" sh scripts/update.sh
 
 FIXTURE ?= 0
 

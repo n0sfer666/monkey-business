@@ -4,8 +4,6 @@
 import { isTrueByDefault, isIpLike } from "../lib/val.uc";
 import { MATCHER, entries, checkEntry } from "../lib/rules.uc";
 
-import { normalizeRules, orderedRules } from "../lib/corporate.uc";
-
 const GEOSITE_REGION = { ru: "category-ru", cn: "cn", ir: "category-ir" };
 const GFW_TAG = { cn: "gfw" };
 
@@ -69,7 +67,7 @@ function modeRules(mode, region, other) {
 	];
 }
 
-function buildRouting(g, directDns, corporate, localAddresses) {
+function buildRouting(g, directDns, corporate, serviceDohTags) {
 	let region = g.local_region || "ru";
 	let mode = g.routing_mode || "bypass-local";
 	// local_region "other": нет geo-категории региона (geosite:other/geoip:other невалидны,
@@ -77,23 +75,19 @@ function buildRouting(g, directDns, corporate, localAddresses) {
 	// private всегда direct, судьба «остального» — по routing_mode.
 	let other = (region == "other");
 	let rules = [];
-	// Only LAN interception receives corporate overrides. Bootstrap and diagnostic
-	// inbounds must retain independent routing even for the same destination IP.
-	let normalized = normalizeRules(corporate == null ? [] : corporate, localAddresses);
-	if (length(normalized.errors)) die("invalid corporate rules");
-	for (let rule in orderedRules(normalized.rules)) {
-		let field = { type: "field", inboundTag: ["tproxy-in"],
-			ip: [rule.address + "/32"], network: "tcp,udp",
-			outboundTag: rule.enabled ? "proxy" : "direct" };
-		if (rule.port != "") field.port = rule.port;
-		push(rules, field);
-	}
+	if (serviceDohTags != null)
+		push(rules, { type: "field", inboundTag: serviceDohTags, outboundTag: "proxy" });
+	if (corporate)
+		push(rules, { type: "field", inboundTag: ["corporate-in"], outboundTag: "proxy" });
 
-	// custom direct/proxy — только в split-tunnel (не в global), ПЕРЕД правилами режима.
+	// Пользовательские исключения действуют во всех режимах, ПЕРЕД пресетом режима.
 	// Должны идти ДО ipv6-block: явный whitelist (в т.ч. IPv6) перекрывает блок ::/0.
-	if (mode != "global")
-		for (let r in customRules(g))
-			push(rules, r);
+	// Only user traffic receives these overrides. Xray-generated resolver traffic
+	// must still reach the bootstrap DNS directly even if it is in custom_proxy.
+	for (let r in customRules(g)) {
+		r.inboundTag = ["tproxy-in", "socks-test"];
+		push(rules, r);
+	}
 
 	// direct_dns-резолвер жёстко в direct: bootstrap туннеля резолвит домен сервера через него,
 	// и этот резолв НЕ должен уходить в ещё не поднятый туннель (не полагаемся на geoip:ru — geoip.dat

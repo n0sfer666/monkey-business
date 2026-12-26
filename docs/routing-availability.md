@@ -1,15 +1,31 @@
 # Corporate routing and VPN availability
 
 Corporate gateways are configured on **Dashboard → Routing → Corporate tunnels**.
-Use a public gateway IPv4 and, optionally, a TCP/UDP port. Each rule has its own
-**Via VPN** switch and **Tunnel requires UDP** flag. At most 32 rules are allowed.
-An exact port takes precedence over a wildcard rule for the same gateway. A rule
-switched off explicitly uses direct routing. The override applies to LAN traffic,
-including port 53; diagnostics and router bootstrap traffic have separate paths.
+Use a public IPv4 address or an exact hostname and, optionally, a TCP/UDP port.
+Choose **Direct, bypass VPN** for a connection such as RDP that must use the normal
+uplink despite the VPN being on. It bypasses Xray, split rules and the kill switch
+for that destination; other traffic is unchanged. **Via VPN** keeps health-based
+fallback and the optional **Tunnel requires UDP** check. At most 32 rules are allowed.
 
-Editing, removing and undoing a rule changes the page draft. **Save & Apply** applies
-only routing mode, region, custom lists and corporate rules. It retains the actual
-running server, credentials, DNS and other runtime settings. During Apply, affected corporate proxy flows are briefly blocked until both routing engines and durable state agree; unrelated traffic and exact direct exceptions remain scoped. A failed Apply retains
+The router uses its system DNS to refresh all eligible public IPv4 addresses
+for a hostname. On lookup failure the last addresses remain for at most five
+minutes after their TTL; the dashboard shows the DNS state and tuple conflicts.
+An exact port wins over an all-ports rule. On the same IP and port, Direct wins
+over Via VPN, then literal IP wins over a hostname, then list order breaks ties.
+If a temporary Direct hostname shadows a literal VPN rule for the same tuple,
+the literal rule resumes as soon as the DNS-derived address expires.
+The router cannot distinguish two connections to the same IP and port by name.
+For exact Direct names, router-managed DNS serves only installed A records
+and no AAAA records. Client-side encrypted DNS and already cached IPs are not
+controlled by the router. Internal-only names require the router's DNS to see
+the name, and private or IPv6-only destinations are not supported.
+
+**Done** validates and updates the draft; errors keep the editor open. **Save & Apply**
+revalidates new or changed names and applies only routing mode, region, custom
+lists and corporate rules. It retains the running server, credentials, DNS
+settings and other runtime settings. During Apply, affected corporate proxy
+flows are briefly blocked until the routing engines and durable state agree;
+unrelated traffic and exact direct exceptions retain their scope. A failed Apply retains
 the draft and reports the error; a lost response can be retried with the same request.
 **Discard changes** restores the latest observed committed draft. Navigating away
 from unapplied changes asks whether to stay or discard them.

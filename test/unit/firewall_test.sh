@@ -10,10 +10,11 @@ SELF_DIR=$(dirname "$0")
 ROOT="$SELF_DIR/../.."
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
-# стаб nft: аргументы каждого вызова -> $T/nftcalls (по строке на вызов), stdin "nft -f -" ->
-# $T/ruleset; прочие вызовы — no-op. ip — no-op.
+# Record only changes to the ruleset: read-only queries do not affect the swap.
+# A fresh kernel has no existing DNS redirect. Capture stdin for `nft -f -`.
 cat > "$T/nft" <<STUB
 #!/bin/sh
+[ "\$1" != list ] || exit 1
 echo "\$*" >> "$T/nftcalls"
 if [ "\$1" = "-f" ] && [ "\$2" = "-" ]; then cat > "$T/ruleset"; exit 0; fi
 exit 0
@@ -115,12 +116,23 @@ ok "force.elem_before_ru" "$(head -2 "$T/nftcalls" | tail -1)" "add element inet
 # Разбор списка: разделители и «мусор» — ровно как в classifyList() (src/generator/routing.uc),
 # иначе firewall и xray.json разойдутся на одной и той же строке.
 runf '1.2.3.4
- 5.6.7.8 ,# комментарий
-example.com, geosite:google, geoip:cn, *.corp.local'
+ 5.6.7.8 ,# комментарий'
 ok "force.sep_newline"  "$(hascall 'mb_force4 { 1.2.3.4 }')" y
 ok "force.trim"         "$(hascall 'mb_force4 { 5.6.7.8 }')" y
 ok "force.no_comment"   "$(hascall 'комментарий')" n
 ok "force.no_domains"   "$(hascall 'example.com|geosite|geoip|corp.local')" n
+
+runf '# comment,example.com'
+ok "comment.keeps_bypass" "$(has x 'iifname \"br-lan\" ip daddr @mb_ru4 return')" y
+
+# Domain/geo rules cannot be represented by static force IP sets: Xray must see
+# even addresses otherwise covered by the RU kernel bypass.
+for entry in example.com face.beef geosite:google geoip:ru '*.corp.local'; do
+	runf "1.2.3.4,$entry"
+	ok "domain.no_tcp_bypass.$entry" "$(has x 'iifname "br-lan" ip daddr @mb_ru4 return')" n
+	ok "domain.keep_non_tcp.$entry" "$(has x 'meta l4proto != .*tcp, udp.*ip daddr @mb_ru4')" y
+	ok "domain.tproxy.$entry" "$(has x 'tproxy to :12345')" y
+done
 
 # Битый ввод: он похож на адрес, но nft его отвергнет. Проверка строгая, а элементы грузятся
 # ПООДИНОЧКЕ — иначе одна опечатка пользователя молча отменяла бы фикс для всех соседних адресов.
@@ -132,9 +144,10 @@ ok "force.bad_prefix6"  "$(hascall '2a03::/999')" n
 ok "force.good_survives" "$(hascall 'mb_force4 { 203.0.113.7 }')" y
 ok "force.per_element"  "$(ncalls)" 2
 
-runf '::ffff:198.51.100.7, ::FFFF:198.51.100.0/24, ::ffff:10.0.0.0/120, ::ffff:10.9.0.0/33, ::ffff:1.2.3.4/24/5, ::ffff:999.1.1.1, 2a03:e2c0::/32'
+runf '::ffff:198.51.100.7, ::FFFF:198.51.100.0/24, 2a03:e2c0::/32'
 ok "force.mapped_v4"       "$(hascall 'mb_force4 { 198.51.100.7 }')" y
 ok "force.mapped_prefix"   "$(hascall 'mb_force4 { 198.51.100.0/24 }')" y
+runf '::ffff:10.0.0.0/120, ::ffff:10.9.0.0/33, ::ffff:1.2.3.4/24/5, ::ffff:999.1.1.1'
 ok "force.mapped_v6_mask"  "$(hascall '10.0.0.0')" n
 ok "force.mapped_mask33"   "$(hascall '10.9.0.0')" n
 ok "force.mapped_slashes"  "$(hascall '1.2.3.4')" n

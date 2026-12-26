@@ -8,12 +8,75 @@
 'require view.monkey-business.kit.tabs as tabs';
 'require view.monkey-business.kit.viewbar as viewbar';
 'require view.monkey-business.kit.notify as notice';
+'require view.monkey-business.model.settings as schema';
 'require view.monkey-business.set.sections as sections';
 'require view.monkey-business.set.availability as availabilitySettings';
 
 style.add('set-view', style.MOBILE + '{.mb.mb-set .mb-vbar-acts .mb-btn-primary{padding-left:0;padding-right:0}}');
 
+function dnsWarning(res) {
+  switch (res && res.error) {
+    case 'invalid_doh_backup_url':
+      return schema.backupUrlError();
+    case 'doh_backup_xray_unsupported':
+      return _('Backup DoH requires Xray 26.10.31 or newer.');
+    case 'invalid_direct_dns_backup':
+      return _(
+        'Direct DNS and its backup must be different IPv4 resolver addresses, neither belonging to this router.',
+      );
+    case 'direct_dns_backup_xray_unsupported':
+      return _('Direct DNS backup requires Xray 26.10.31 or newer.');
+    case 'invalid_direct_dns_backup_doh_url':
+      return _('Direct DNS backup requires a valid HTTPS DoH URL.');
+    case 'direct_dns_port_conflict':
+      return _('A port required by Direct DNS backup is already in use.');
+  }
+
+  return null;
+}
+
+function dnsDraft() {
+  return [
+    ...['doh_backup', 'doh_url', 'direct_dns', 'direct_dns_backup'].map(function (opt) {
+      return store.get('dns', opt) ?? '';
+    }),
+    String(store.get('global', 'tproxy_port') || 12345),
+  ];
+}
+
+async function validateDns() {
+  var draft = dnsDraft();
+  var res = await api.dnsValidate.apply(api, draft).catch(function () {
+    return null;
+  });
+  var warning = dnsWarning(res);
+
+  if (warning) {
+    notice.show(warning, 'warning');
+
+    return false;
+  }
+  // Inputs remain editable during the RPC. Never stage a different DNS draft.
+  if (
+    !res ||
+    res.ok !== true ||
+    res.error ||
+    dnsDraft().some(function (value, i) {
+      return value !== draft[i];
+    })
+  ) {
+    notice.show(_('Could not validate DNS settings. Try again.'), 'warning');
+
+    return false;
+  }
+
+  return true;
+}
+
 function report(res) {
+  var warning = dnsWarning(res);
+
+  if (warning) return notice.show(warning, 'warning');
   if (res && res.error) return notice.show(_('Apply failed: ') + res.error, 'warning');
   if (res && res.skipped === 'disabled')
     return notice.show(_('Saved. The VPN is off — settings will apply when you turn it on.'), 'info');
@@ -38,7 +101,6 @@ return view.extend({
     this.availabilitySettings = data && data[1];
     this.root = E('div', { class: 'mb mb-view mb-set' });
     this.draw();
-    this.root.appendChild(availabilitySettings.render(this.availabilitySettings));
 
     return this.root;
   },
@@ -75,6 +137,7 @@ return view.extend({
       tabs.render('settings'),
       viewbar.render(_('Settings'), _('Defaults are safe'), [reset, save, apply]),
       sections.render(errors, sync, readonly),
+      this.availabilityPanel || (this.availabilityPanel = availabilitySettings.render(this.availabilitySettings)),
     ]);
     sync();
   },
@@ -88,25 +151,25 @@ return view.extend({
       });
   },
 
-  doSave: function () {
-    return store
-      .save()
-      .catch(function (e) {
-        notice.show(_('Save failed: ') + e, 'error');
-      })
-      .then(this.draw.bind(this));
+  doSave: async function () {
+    try {
+      // Save stages UCI changes, which LuCI can later commit from any page.
+      if (await validateDns()) await store.save();
+    } catch (e) {
+      notice.show(_('Save failed: ') + e, 'error');
+    }
+    this.draw();
   },
 
-  doApply: function () {
-    return store
-      .apply()
-      .then(function () {
-        return api.configApply();
-      })
-      .then(report)
-      .catch(function (e) {
-        notice.show(_('Apply failed: ') + e, 'error');
-      })
-      .then(this.draw.bind(this));
+  doApply: async function () {
+    try {
+      if (await validateDns()) {
+        await store.apply();
+        report(await api.configApply());
+      }
+    } catch (e) {
+      notice.show(_('Apply failed: ') + e, 'error');
+    }
+    this.draw();
   },
 });

@@ -16,4 +16,8 @@ if [ "${MB_ENGINE_JOINED:-0}" != 1 ]; then
  ' "$$" || exit 1
 fi
 grep -q '^0::/monkey-business-engines/' /proc/self/cgroup || exit 1
+if [ "${MB_ENGINE_JOINED:-0}" != 1 ] && [ "${1:-}" = /usr/bin/xray ] &&
+ [ "${2:-}" = run ] && [ "${3:-}" = -c ] && [ "${4:-}" = /etc/monkey-business/xray.json ]; then
+ ucode /usr/share/monkey-business/incident-log.uc xray "$$" >/dev/null 2>&1 || true
+fi
 exec "$@"

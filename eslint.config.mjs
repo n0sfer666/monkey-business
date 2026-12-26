@@ -16,7 +16,16 @@ const views = fs.globSync(`${LUCI}/**/*.js`).map((file) => ({
 }));
 
 export default [
-  { ignores: ['.context/**', '.claude/**', '.dev-vm/**', 'build/**', 'dist/**'] },
+  {
+    ignores: [
+      '.context/**',
+      '.claude/**',
+      '.dev-vm/**',
+      'build/**',
+      'dist/**',
+      `${LUCI}/view/monkey-business/vendor/**`,
+    ],
+  },
   js.configs.recommended,
   {
     languageOptions: { ecmaVersion: 'latest', globals: globals.node, sourceType: 'commonjs' },

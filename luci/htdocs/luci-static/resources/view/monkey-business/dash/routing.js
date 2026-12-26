@@ -6,6 +6,7 @@
 'require view.monkey-business.kit.style as style';
 'require view.monkey-business.model.routing as model';
 'require view.monkey-business.model.routingdraft as routingdraft';
+'require view.monkey-business.model.routingsnapshot as routingsnapshot';
 'require view.monkey-business.dash.corporate as corporate';
 'require view.monkey-business.dash.rules as rules';
 'require view.monkey-business.kit.confirm as confirm';
@@ -42,7 +43,7 @@ style.add(
 function select(id, options, readonly) {
   return E(
     'select',
-    { id: id, class: 'mb-input mb-dash-rsel', disabled: readonly },
+    { id: id, class: 'mb-input mb-dash-rsel', disabled: readonly ? '' : null },
     options.map(function (o) {
       return E('option', { value: o.value }, [o.label]);
     }),
@@ -56,12 +57,15 @@ return baseclass.extend({
     var mode = select('mb-dash-mode', model.MODES, o.readonly);
     var region = select('mb-dash-region', model.REGIONS, o.readonly);
     var message = E('p', { role: 'status', 'aria-live': 'polite', class: 'mb-muted' });
-    var save = E('button', { type: 'button', class: 'mb-btn mb-btn-primary', disabled: o.readonly }, [
+    var save = E('button', { type: 'button', class: 'mb-btn mb-btn-primary', disabled: o.readonly ? '' : null }, [
       _('Save & Apply'),
     ]);
-    var discard = E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly }, [_('Discard changes')]);
+    var discard = E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly ? '' : null }, [
+      _('Discard changes'),
+    ]);
     var corporateView;
     var root;
+    var sent = null;
 
     function paint() {
       var candidate = draft.candidate();
@@ -79,8 +83,22 @@ return baseclass.extend({
       paint();
     }
 
+    function appliedText(status) {
+      return status === 'saved_disabled' ? _('Saved: VPN is off') : _('Applied');
+    }
+
+    function settle(next) {
+      var pending = sent;
+
+      sent = null;
+      if (!pending || JSON.stringify(draft.candidate()) !== JSON.stringify(pending.candidate)) return;
+      draft.accept(next);
+      message.textContent = appliedText(pending.status);
+    }
+
     function update(next) {
-      if (!next || next.error || !next.candidate) return;
+      if (!routingsnapshot.usable(next)) return;
+      settle(next);
       snapshot = next;
       draft.observe(next);
       paint();
@@ -118,15 +136,36 @@ return baseclass.extend({
           .routingApply(payload.expected_revision, payload.request_id, payload.candidate)
           .then(function (result) {
             if (result.error) {
-              message.textContent = _('Not applied: ') + result.error;
+              var details =
+                Array.isArray(result.items) &&
+                result.items.filter(function (item) {
+                  return item && typeof item.code === 'string';
+                });
+
+              message.textContent =
+                _('Not applied: ') +
+                (details && details.length
+                  ? details
+                      .map(function (item) {
+                        return corporate.scopedMessage(item, payload.candidate.corporate_rules);
+                      })
+                      .join(' · ')
+                  : result.error);
 
               return;
             }
 
             return api.routingGet().then(function (next) {
+              if (!routingsnapshot.usable(next)) {
+                sent = { candidate: payload.candidate, status: result.status };
+                message.textContent = routingsnapshot.problem(next).text;
+
+                return;
+              }
+              sent = null;
               draft.accept(next);
               snapshot = next;
-              message.textContent = result.status === 'saved_disabled' ? _('Saved: VPN is off') : _('Applied');
+              message.textContent = appliedText(result.status);
               paint();
             });
           })
@@ -150,7 +189,9 @@ return baseclass.extend({
       mode,
       E('label', { for: region.id }, [_('Region')]),
       region,
-      E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly, click: openRules }, [_('Custom rules')]),
+      E('button', { type: 'button', class: 'mb-btn', disabled: o.readonly ? '' : null, click: openRules }, [
+        _('Custom rules'),
+      ]),
       corporateView.node,
       message,
       save,

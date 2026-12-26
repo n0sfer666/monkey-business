@@ -7,6 +7,7 @@
 'require view.monkey-business.model.interval as interval';
 'require view.monkey-business.model.subs as model';
 'require view.monkey-business.srv.subinterval as subinterval';
+'require view.monkey-business.srv.subhwid as subhwid';
 
 style.add(
   'subrow',
@@ -19,6 +20,7 @@ style.add(
     '.mb .mb-sub-name{font-weight:500}',
     '.mb .mb-sub-url{color:var(--mb-muted)}',
     '.mb .mb-sub-url:focus{color:var(--mb-text)}',
+    '.mb .mb-sub-upd{display:flex;flex-direction:column;gap:4px;min-width:0}',
     '.mb .mb-sub-auto{position:relative;display:flex;align-items:center;gap:6px;min-width:0}',
     '.mb .mb-sub-traf{display:flex;flex-direction:column;gap:3px;min-width:0}',
     '.mb .mb-sub-bar{height:4px;border-radius:2px;overflow:hidden;background:var(--mb-line)}',
@@ -46,7 +48,8 @@ style.add(
     '.mb .mb-sub-bar{grid-area:bar}',
     '.mb .mb-sub-ttext{display:none}',
     '.mb .mb-sub-tmob{grid-area:text;display:flex;flex-direction:column;gap:4px;min-width:0}',
-    '.mb .mb-sub-auto{grid-area:upd;display:block}',
+    '.mb .mb-sub-upd{grid-area:upd;gap:8px}',
+    '.mb .mb-sub-auto{display:block}',
     '.mb .mb-sub:last-child{border-bottom:0}',
     '}',
   ].join(''),
@@ -126,7 +129,22 @@ return baseclass.extend({
       E('span', { class: 'mb-sub-role' + (o.active ? ' mb-on' : '') }, [o.active ? _('active') : _('reserve')]),
       name,
       url,
-      E('div', { class: 'mb-sub-auto' }, subinterval.render('mb-sub-auto-' + sid, minutes, setMinutes, o.readonly)),
+      E('div', { class: 'mb-sub-upd' }, [
+        E('div', { class: 'mb-sub-auto' }, subinterval.render('mb-sub-auto-' + sid, minutes, setMinutes, o.readonly)),
+        subhwid.render({
+          id: 'mb-sub-hw-' + sid,
+          mode: s.send_hwid,
+          identity: s.hwid_identity,
+          missing: o.hwid.missing(sid),
+          readonly: o.readonly,
+          onChange: function (on) {
+            o.hwid.save(sid, on);
+          },
+          onOwner: function () {
+            o.hwid.owner(sid, model.title(s));
+          },
+        }),
+      ]),
       traffic(s),
       E('div', { class: 'mb-sub-acts' }, [
         o.readonly

@@ -35,7 +35,10 @@ function applyRouting(ctx, args) {
 	let prepared;
 	try { prepared = ctx.prepareRouting(candidate, before); }
 	catch (e) { return { error: 'preparation_failed' }; }
-	if (prepared.error != null) { ctx.discardRouting(prepared); return { error: prepared.error }; }
+	if (prepared.error != null) {
+		ctx.discardRouting(prepared);
+		return prepared.items != null ? { error: prepared.error, items: prepared.items } : { error: prepared.error };
+	}
 	if (!ctx.lockMutation()) { ctx.discardRouting(prepared); return { error: 'busy' }; }
 	let result;
 	function failed(cause) {
@@ -58,6 +61,9 @@ function applyRouting(ctx, args) {
 			result = cached.body == body ? cached.result : { error: 'request_id_reused' };
 		else if (!fence(before, current)) result = { error: 'runtime_conflict' };
 		else {
+			// The health observer/DNS refresher can publish a policy while prepare
+			// runs. Rollback and guard ownership start from the locked predecessor.
+			before = current;
 			let err = ctx.installRouting(prepared, before);
 			if (err == null) err = ctx.verifyRouting(prepared, before);
 			if (err == null) err = ctx.commitRouting(candidate);

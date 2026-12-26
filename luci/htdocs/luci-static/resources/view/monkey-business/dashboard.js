@@ -11,7 +11,7 @@
 'require view.monkey-business.model.servers as model';
 'require view.monkey-business.dash.status as status';
 'require view.monkey-business.dash.serverlist as serverlist';
-'require view.monkey-business.dash.routing as routing';
+'require view.monkey-business.dash.routingpanel as routing';
 'require view.monkey-business.dash.components as components';
 'require view.monkey-business.dash.geosheet as geosheet';
 
@@ -73,9 +73,12 @@ return view.extend({
     var readonly = !L.hasViewPermission();
     var servers = (data[1] || {}).servers || [];
     var geo = data[3] || {};
+    var active, selected;
     var card, list, route, comps;
 
     function paint(cur) {
+      active = cur.active_sub;
+      selected = cur.server_id;
       card.update(cur, geo, line(cur, servers));
       list.update(servers, cur);
     }
@@ -121,6 +124,7 @@ return view.extend({
       return api
         .status()
         .then(function (cur) {
+          if (cur.active_sub !== active || cur.server_id !== selected) return refresh();
           paint(cur);
 
           return api.routingGet().then(route.update);

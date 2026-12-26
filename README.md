@@ -6,7 +6,7 @@ A minimalist VPN client for **OpenWrt / ImmortalWrt** routers (target hardware: 
 Reality + VLESS + XHTTP (and hysteria2) with a simple LuCI interface — a lightweight alternative to
 passwall / v2rayA.
 
-Source release **0.2.0**: [changes](CHANGELOG.md),
+Source release **1.0.0**: [changes](CHANGELOG.md),
 [security verification and known limits](docs/security-audit.md).
 
 ```
@@ -41,39 +41,57 @@ order and the first one that actually carries traffic wins.
 
 The app runs on the router. Two ways to get it there.
 
+### From scratch on a Mac
+
+No programming needed: copy each command into **Terminal** (Applications → Utilities), press
+Enter, and wait for it to finish before the next one.
+
+1. Install Apple's command-line tools (a window opens, press **Install**):
+
+   ```sh
+   xcode-select --install
+   ```
+
+2. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it once
+   (the whale icon appears in the menu bar).
+
+3. Download the project and enter its folder:
+
+   ```sh
+   git clone https://github.com/n0sfer666/monkey-business.git
+   cd monkey-business
+   ```
+
+4. Prepare everything and connect to the router (it asks for the router's `root` password once;
+   the characters are not shown while typing):
+
+   ```sh
+   make setup HOST=root@192.168.1.1
+   ```
+
+5. Copy and run the command `make setup` prints at the end: `make deploy HOST=…` for a new
+   router or `make update HOST=…` when Monkey Business is already installed.
+
+If something fails, the message says what to copy and run next. The first run downloads
+Docker images and takes a few minutes; later runs are fast.
+
 ### Option A — deploy over SSH (no packaging)
 
-If ImmortalWrt/OpenWrt is already on the router and you have SSH access, the one-liner is
-`make deploy` — a wrapper (`scripts/deploy.sh`) that runs the local checks first, then deploys
-with device defaults (SSH :22) and keeps your `/etc/config/monkey-business` across re-runs:
+For a **first installation** on OpenWrt/ImmortalWrt, run:
 
 ```sh
-make deploy HOST=root@<router-ip>          # add MB_PASS=… if you don't use an SSH key
+make setup HOST=root@<router-ip>           # once: Docker images, JS deps, SSH key on the router
+make deploy HOST=root@<router-ip>
 ```
 
-It calls `scripts/deploy-vm.sh` underneath, which you can also run directly:
+For an **existing installation**, run:
 
 ```sh
-MB_VM_SSH_HOST=root@<router-ip> MB_VM_SSH_PORT=22 MB_VM_SSH_PASS=<password> \
-  sh scripts/deploy-vm.sh
+make update HOST=root@<router-ip>
 ```
 
-```nu
-# nushell
-with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22", MB_VM_SSH_PASS: "<password>" } { sh scripts/deploy-vm.sh }
-```
-
-**With an SSH key** (recommended) — authorize it once (`ssh-copy-id root@<router-ip>`), then just
-omit `MB_VM_SSH_PASS`; your key/agent is used automatically:
-
-```sh
-MB_VM_SSH_HOST=root@<router-ip> MB_VM_SSH_PORT=22 sh scripts/deploy-vm.sh
-```
-
-```nu
-# nushell
-with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22" } { sh scripts/deploy-vm.sh }
-```
+Update runs the local release checks, preserves the live VPN and settings, and
+rolls back on failure. To explicitly turn on SD incident logging, add `DIAGNOSTICS=1`.
 
 `<router-ip>` is your router's LAN address — usually `192.168.1.1` (the private `192.168.x.x` range).
 
@@ -99,6 +117,21 @@ SDK feed integration remains future work (see `scripts/package.sh`).
 2. **Dashboard** — *Update geo databases* (downloads & validates geoip/geosite `.dat`).
 3. **Dashboard** — *Install / update hysteria* — only if your list contains hysteria2 servers.
 4. **Dashboard** — *Turn on*. *Check exit IP* confirms traffic leaves through the tunnel.
+
+### Optional Direct DNS backup
+
+In **Settings → DNS**, set **Direct DNS backup** to opt in (Xray 26.10.31 or newer).
+Use different literal IPv4 DNS servers on port 53 for the primary and backup. Both
+must answer the same private zones if you use them. Leaving the backup blank keeps
+the existing DNS behavior.
+
+In Split mode the backup serves only the existing direct DNS scope, including
+private domains; in All over DoH mode it serves only the VPN server's exact
+bootstrap hostname. The backup is tried after the primary returns no address or
+hits its 800 ms timeout. Tunnel-only names never use these resolvers. The independent
+resolver stays up during VPN restarts and automatic stops. If it cannot start at
+boot, only intercepted DNS is blocked until recovery or **Turn off**. Explicitly
+turning off the VPN removes DNS interception. Other VPN failover rules stay unchanged.
 
 ---
 
@@ -160,14 +193,22 @@ Override the port with `MB_VM_HTTP_PORT=NNNN make dev` if 8090 is taken
 - **Deploy** runs when the hash of `luci/`, `root/`, `src/`, `scripts/` differs from the one stored in
   the VM (`/etc/mb-dev-deployed`), so re-running `make dev` after a code change redeploys. The hash is
   stored only after the `monkey-business` ubus object shows up.
+- **Dev flag** `monkey-business.global.dev=1` is set before the deploy restarts rpcd and cron on an
+  existing config, and right after the first deploy on a fresh VM, so before any subscription. The stand
+  never sends the device ID (HWID): a provider that requires it fails the fetch with *the test stand
+  never sends it*, and no device slot is taken.
 - **Subscription** is added from `.context/notes/vpnon-sub.local` (override: `MB_VM_SUB_FILE`) if the
   file exists and the VM has none. The URL goes over stdin, never into
   a command line, and is never printed.
-- **Fixture** (`FIXTURE=1`) serves `scripts/fixture/sub.txt` from the host over HTTP (with
-  `subscription-userinfo`) and adds it as the *Fixture* subscription (auto-update off), turns one
+- **Fixture** (`FIXTURE=1`) serves `scripts/fixture/sub.txt` from the host over HTTPS (with
+  `subscription-userinfo`): subscriptions accept `https://` only. The certificate comes from a stand-only
+  test CA (`scripts/fixture/tls.sh`, kept in `.dev-vm/fixture-tls`, reissued after `make dev-down`),
+  trusted only inside the VM. The stand adds it as the *Fixture* subscription (auto-update off), turns one
   server off and adds a manual server (`scripts/fixture/seed.uc`). The unreachable server points at
   `127.0.0.1:9` inside the VM, so it fails regardless of the host network. Re-running re-fetches the
   fixture and adds nothing twice.
+  The fixture appends the headers of every request to `.dev-vm/fixture-tls/headers.log` (one JSON
+  array per line), so an owner device profile fetch can be checked header by header.
 
 | Command | Purpose |
 |---------|---------|

@@ -45,6 +45,12 @@ test("expired active by time skips dead ones and wraps around", function() {
 	assertEq(st.global.active_sub, "a");
 });
 
+test("a subscription without servers is never switched to", function() {
+	let st = threeSubs(SPENT, {}, {}, "a");
+	st.servers = filter(st.servers, (sv) => sv.tag != "b1");
+	assertEq(subscriptionAutoswitch(mockCtx(st), {}).active_sub, "c");
+});
+
 test("unset active_sub means the first subscription", function() {
 	let st = threeSubs(SPENT, {}, {}, null);
 	assertEq(subscriptionAutoswitch(mockCtx(st), {}).active_sub, "b");
@@ -149,6 +155,13 @@ test("status shows the autoswitch reason, a manual choice clears it", function()
 	assert(st.autoswitch == null, "ручное переключение стирает плашку");
 });
 
+test("autoswitch from a deleted subscription is hidden and cleared", function() {
+	let st = threeSubs({}, {}, {}, "b");
+	st.autoswitch = { from: "gone", reason: "expired" };
+	assert(hstatus.status(mockCtx(st)).autoswitch == null, "плашка об удалённой подписке скрыта");
+	assert(st.autoswitch == null, "запись об удалённой подписке стёрта");
+});
+
 test("failed manual switch keeps the autoswitch reason", function() {
 	let st = threeSubs({}, {}, {}, "a");
 	st.autoswitch = { from: "c", reason: "expired" };
@@ -177,7 +190,7 @@ const BODY = "vless://u@4.4.4.4:443?security=none&type=tcp#fresh";
 
 test("subscriptionUpdate {sub} merges into its own slice and stores url and userinfo there", function() {
 	let st = threeSubs({ url: "https://a/sub" }, {}, {}, "a");
-	st.fetched["https://a/sub"] = { body: BODY, userinfo: "upload=1; download=2; total=3; expire=4" };
+	st.fetched["https://a/sub"] = { status: 200, body: BODY, userinfo: "upload=1; download=2; total=3; expire=4" };
 	let r = hsub.subscriptionUpdate(mockCtx(st), { sub: "a" });
 	assertEq(r.added, 1);
 	assertEq(tags(st.servers), [ "b1", "c1", "fresh" ]);
@@ -190,7 +203,7 @@ test("subscriptionUpdate rejects an unknown subscription, defaults to the legacy
 	let st = threeSubs({}, {}, {}, "a");
 	assertEq(hsub.subscriptionUpdate(mockCtx(st), { sub: "zzz" }).error, "unknown subscription");
 	push(st.subs, sub(LEGACY_SUB, { url: "https://legacy/sub" }));
-	st.fetched["https://legacy/sub"] = { body: BODY, userinfo: "" };
+	st.fetched["https://legacy/sub"] = { status: 200, body: BODY, userinfo: "" };
 	hsub.subscriptionUpdate(mockCtx(st), {});
 	assertEq(st.servers[3].sub, LEGACY_SUB);
 	assertEq(st.urls[LEGACY_SUB], "https://legacy/sub");

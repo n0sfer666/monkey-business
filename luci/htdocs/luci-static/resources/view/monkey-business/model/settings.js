@@ -7,7 +7,44 @@ function opts(list) {
   });
 }
 
+// Keep these URL rules in sync with src/generator/doh-backup.uc; do not resolve the host.
+function validMainDoh(value) {
+  if (/[\\#]/.test(value) || /%(?![a-f0-9]{2})/i.test(value)) return false;
+  for (var i = 0; i < value.length; i++) {
+    var code = value.charCodeAt(i);
+
+    if (code <= 32 || code === 127) return false;
+  }
+
+  var parts = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(?::([0-9]{1,5}))?(?:[/?].*)?$/i.exec(value);
+
+  if (!parts || (parts[2] != null && (+parts[2] < 1 || +parts[2] > 65535))) return false;
+
+  var host = parts[1].toLowerCase().replace(/\.$/, '');
+  var parsed;
+
+  try {
+    parsed = new URL(value);
+  } catch (_) {
+    return false;
+  }
+  if (host[0] === '[') {
+    return !/^\[(?:2001:4860:4860::(?:8888|8844)|::ffff:808:(?:808|404))\]$/.test(parsed.hostname);
+  }
+  if (host === 'dns.google' || parsed.hostname === '8.8.8.8' || parsed.hostname === '8.8.4.4') return false;
+  if (host.length > 253 || parsed.hostname.replace(/\.$/, '') !== host) return false;
+
+  return host.split('.').every(function (label) {
+    return label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);
+  });
+}
+
+function backupUrlError() {
+  return _('Backup DoH requires a regular HTTPS DoH URL other than Google Public DNS.');
+}
+
 return baseclass.extend({
+  backupUrlError: backupUrlError,
   sections: [
     {
       sid: 'global',
@@ -80,6 +117,17 @@ return baseclass.extend({
           layout: 'wide',
         },
         {
+          opt: 'direct_dns_backup',
+          kind: 'text',
+          def: '',
+          label: _('Direct DNS backup'),
+          hint: _(
+            'Optional IPv4 resolver (UDP port 53) for direct DNS queries if the primary returns no IP address. Unlike Backup DoH, it does not use the VPN. Leave blank to keep the existing DNS behavior.',
+          ),
+          mono: true,
+          layout: 'wide',
+        },
+        {
           opt: 'doh_url',
           kind: 'text',
           def: 'https://1.1.1.1/dns-query',
@@ -88,6 +136,18 @@ return baseclass.extend({
           brief: _('Everything via the VPN resolves here'),
           mono: true,
           layout: 'wide',
+          validate: function (get) {
+            if (get('doh_backup') !== '1') return null;
+
+            return validMainDoh(get('doh_url') || this.def) ? null : backupUrlError();
+          },
+        },
+        {
+          opt: 'doh_backup',
+          kind: 'flag',
+          def: '0',
+          label: _('Backup DoH'),
+          hint: _('Try Google Public DNS through the VPN when the main DoH returns no IP address'),
         },
       ],
     },

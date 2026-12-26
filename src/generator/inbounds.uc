@@ -16,6 +16,21 @@ function buildInbound(g) {
 	};
 }
 
+function corporatePort(g) {
+	return int(g.tproxy_port || 12345) == 12346 ? 12347 : 12346;
+}
+
+function buildCorporateInbound(g) {
+	return {
+		tag: "corporate-in",
+		listen: "127.0.0.1",
+		port: corporatePort(g),
+		protocol: "dokodemo-door",
+		settings: { network: "tcp,udp", followRedirect: true },
+		streamSettings: { sockopt: { tproxy: "tproxy" } },
+	};
+}
+
 // Локальный SOCKS-inbound (только 127.0.0.1) для проверки сплита: запрос через него идёт по тем
 // же общим правилам сплита, что и TPROXY-трафик, без LAN-only corporate overrides.
 // Не является health-путём. Включается флагом config.test_socks.
@@ -50,4 +65,5 @@ function buildDiagnosticInbound(tag, port, credentials) {
 			udp: true, ip: "127.0.0.1" } };
 }
 
-export { buildDiagnosticInbound, buildInbound, buildSocksTestInbound, buildDnsInbound, DNS_INBOUND_PORT };
+export { buildDiagnosticInbound, buildInbound, buildCorporateInbound, corporatePort, buildSocksTestInbound,
+	buildDnsInbound, DNS_INBOUND_PORT };

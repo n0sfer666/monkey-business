@@ -6,11 +6,13 @@ set -u
 
 NS_R=mbr
 NS_C=mbc
+NS_E=mbtproxyext
 PORT=12345
 
 cleanup() {
 	ip netns del "$NS_R" 2>/dev/null || true
 	ip netns del "$NS_C" 2>/dev/null || true
+	ip netns del "$NS_E" 2>/dev/null || true
 	ip link del vr 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -68,5 +70,34 @@ assert_counter "external->intercept" "gt0" || exit 1
 ip netns exec "$NS_R" ip rule show | grep -q "fwmark 0x1 lookup 100" \
 	|| { echo "  FAIL: fwmark ip rule missing"; exit 1; }
 echo "  [ip-rule] fwmark->table 100 present"
+
+# A synthetic RU entry establishes the negative control: plain geo bypass does
+# not intercept TCP; a Via VPN domain must force Xray matching for that same IP.
+ip netns exec "$NS_R" env MB_LAN_IFACE=vr MB_TPROXY_PORT="$PORT" MB_NFT_COUNTER=counter \
+	sh scripts/firewall/apply.sh
+ip netns exec "$NS_R" nft add element inet monkey_business mb_ru4 '{ 198.51.100.1 }'
+ip netns exec "$NS_C" nc -w1 198.51.100.1 81 >/dev/null 2>&1 || true
+assert_counter "geo-bypass-negative-control" "0" || exit 1
+ip netns exec "$NS_R" env MB_LAN_IFACE=vr MB_TPROXY_PORT="$PORT" MB_NFT_COUNTER=counter \
+	MB_FORCE_PROXY=example.com sh scripts/firewall/apply.sh
+ip netns exec "$NS_R" nft add element inet monkey_business mb_ru4 '{ 198.51.100.1 }'
+ip netns exec "$NS_C" nc -w1 198.51.100.1 82 >/dev/null 2>&1 || true
+assert_counter "domain-list-reaches-xray" "gt0" || exit 1
+# ICMP keeps the previous geo shortcut; only TCP/UDP needs Xray domain matching.
+ip netns exec "$NS_R" nft list chain inet monkey_business forward |
+	grep -q 'meta l4proto != { tcp, udp }.*@mb_ru4 accept' || exit 1
+
+ip netns add "$NS_E"
+ip link add ve type veth peer name vx
+ip link set ve netns "$NS_R"
+ip link set vx netns "$NS_E"
+ip -n "$NS_R" addr add 198.51.100.254/24 dev ve
+ip -n "$NS_R" link set ve up
+ip -n "$NS_E" addr add 198.51.100.1/24 dev vx
+ip -n "$NS_E" link set vx up
+ip -n "$NS_E" link set lo up
+ip -n "$NS_E" route add 10.0.0.0/24 via 198.51.100.254
+ip netns exec "$NS_C" ping -c1 -W1 198.51.100.1 >/dev/null || exit 1
+echo "  [icmp] synthetic geo destination still reachable with domain override"
 
 echo "tproxy interception: OK"

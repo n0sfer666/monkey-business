@@ -5,6 +5,7 @@
 'require view.monkey-business.kit.reveal as reveal';
 'require view.monkey-business.kit.icons as icons';
 'require view.monkey-business.model.subs as model';
+'require view.monkey-business.model.suberror as suberror';
 
 style.add(
   'subsheet',
@@ -55,6 +56,7 @@ return baseclass.extend({
     ]);
     var cancel = E('button', { type: 'button', class: 'mb-btn' }, [_('Cancel')]);
     var add = E('button', { type: 'button', class: 'mb-btn mb-btn-primary' }, [_('Add & fetch')]);
+    var owner = E('button', { type: 'button', class: 'mb-btn', hidden: '' }, [_('Add via owner device')]);
     var s;
 
     mark.innerHTML = icons.ALERT;
@@ -70,6 +72,7 @@ return baseclass.extend({
       url.classList.toggle('mb-bad', !quiet && !!err);
       url.setAttribute('aria-invalid', !quiet && err ? 'true' : 'false');
       add.disabled = busy || !!err;
+      owner.disabled = busy || !!err;
       cancel.disabled = busy;
     }
 
@@ -89,15 +92,36 @@ return baseclass.extend({
       });
     }
 
-    function submit() {
+    function offerOwner(code) {
+      owner.hidden = !o.onOwner || !suberror.ownerFixable(code);
+    }
+
+    function submit(viaOwner) {
       if (busy || model.urlError(url.value)) return;
+      var title = name.value.trim() || o.name;
+
       busy = true;
       fail.hidden = true;
-      add.textContent = _('Fetching…');
+      offerOwner(null);
+      (viaOwner ? owner : add).textContent = _('Fetching…');
       check();
-      Promise.resolve(o.onAdd(name.value.trim() || o.name, url.value.trim()))
+      Promise.resolve((viaOwner ? o.onOwner : o.onAdd)(title, url.value.trim()))
         .then(
           function (res) {
+            if (res && res.owner_pending) {
+              s.close();
+
+              return o.owner(res.sub, title);
+            }
+            if (res && suberror.known(res.error)) {
+              offerOwner(res.error);
+
+              return failed(
+                _("Couldn't fetch the subscription"),
+                '',
+                suberror.text(res.error) + ' ' + _('Nothing was saved.'),
+              );
+            }
             if (res && res.error)
               return failed(
                 _("Couldn't fetch the subscription"),
@@ -113,6 +137,7 @@ return baseclass.extend({
         .finally(function () {
           busy = false;
           add.textContent = _('Add & fetch');
+          owner.textContent = _('Add via owner device');
           check();
         });
     }
@@ -126,12 +151,17 @@ return baseclass.extend({
       check();
     });
     url.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter') submit();
+      if (ev.key === 'Enter') submit(false);
     });
     cancel.addEventListener('click', function () {
       if (!busy) s.close();
     });
-    add.addEventListener('click', submit);
+    add.addEventListener('click', function () {
+      submit(false);
+    });
+    owner.addEventListener('click', function () {
+      submit(true);
+    });
 
     s = sheet.open({
       title: _('Add subscription'),
@@ -149,7 +179,7 @@ return baseclass.extend({
           hint,
         ]),
       ],
-      actions: [cancel, add],
+      actions: [owner, cancel, add],
       back: o.back,
       locked: function () {
         return busy;

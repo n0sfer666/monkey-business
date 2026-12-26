@@ -17,6 +17,8 @@
 set -eu
 
 PORT="${MB_TPROXY_PORT:-12345}"
+CORP_PORT=12346
+[ "$PORT" -ne "$CORP_PORT" ] || CORP_PORT=12347
 MARK="${MB_FWMARK:-1}"
 TABLE="${MB_RT_TABLE:-100}"
 LAN="${MB_LAN_IFACE:-br-lan}"
@@ -26,6 +28,24 @@ COUNTER="${MB_NFT_COUNTER:-}"
 BYPASS="${MB_DIRECT_BYPASS:-1}"
 RUSET_DIR="${MB_RUSET_DIR:-/usr/share/monkey-business}"
 FORCE="${MB_FORCE_PROXY:-}"
+DNS_ONLY="${MB_DNS_ONLY:-0}"
+DNS_BLOCK="${MB_DNS_BLOCK:-0}"
+[ "$DNS_BLOCK" != 1 ] || [ "$DNS_ONLY" = 1 ] || exit 1
+if [ "$DNS_ONLY" = 1 ]; then
+	[ "$DNS_PORT" = 5301 ] || exit 1
+	case "$LAN" in *[!A-Za-z0-9_.-]*) exit 1 ;; esac
+	[ "${#LAN}" -le 15 ] || exit 1
+	BYPASS=0
+fi
+DNS_INPUT=""
+if [ "$DNS_PORT" = 5301 ]; then
+	DNS_INPUT="
+	chain dns_input {
+		type filter hook input priority filter; policy accept;
+		iifname \"$LAN\" meta l4proto { tcp, udp } th dport $DNS_PORT ct status dnat ct original proto-dst 53 return
+		meta l4proto { tcp, udp } th dport $DNS_PORT drop
+	}"
+fi
 
 V4_LOCAL="{ 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 224.0.0.0/4, 240.0.0.0/4 }"
 V6_LOCAL="{ ::1, fc00::/7, fe80::/10 }"
@@ -33,6 +53,14 @@ V6_LOCAL="{ ::1, fc00::/7, fe80::/10 }"
 # direct-bypass (MB_DIRECT_BYPASS=1): RU-CIDR минует Xray, маршрутизируется ядром нативно.
 # Сеты mb_ru4/mb_ru6 объявляются в таблице, элементы подгружаются из ru4.nft/ru6.nft после создания.
 # prerouting: @mb_ru4/6 -> return (не в tproxy). forward: @mb_ru4/6 -> accept (kill-switch не дропает RU).
+# Domains and geo lists require Xray's matcher. Their resolved addresses cannot
+# safely use a kernel geo shortcut. IP-only lists retain the force-set fast path.
+MATCH_PROTOCOL=""
+if printf '%s\n' "$FORCE" | sed '/^[[:space:]]*#/d' | tr ',' '\n' | tr -d ' \t\r' | grep -Ev '^#|^$' |
+	grep -Ev '^[0-9]+(\.[0-9]+){3}(/[0-9]+)?$|^[0-9a-fA-F:]*:[0-9a-fA-F:]*(/[0-9]+)?$|^::[fF]{4}:[0-9]+(\.[0-9]+){3}(/[0-9]+)?$' | grep -q .; then
+	MATCH_PROTOCOL='meta l4proto != { tcp, udp } '
+fi
+
 BYPASS_SETS=""
 BYPASS_PRE=""
 BYPASS_FWD=""
@@ -41,11 +69,11 @@ if [ "$BYPASS" = 1 ]; then
 	set mb_ru4 { type ipv4_addr; flags interval; auto-merge; }
 	set mb_ru6 { type ipv6_addr; flags interval; auto-merge; }"
 	BYPASS_PRE="
-		iifname \"$LAN\" ip daddr @mb_ru4 return
-		iifname \"$LAN\" ip6 daddr @mb_ru6 return"
+		iifname \"$LAN\" ${MATCH_PROTOCOL}ip daddr @mb_ru4 return
+		iifname \"$LAN\" ${MATCH_PROTOCOL}ip6 daddr @mb_ru6 return"
 	BYPASS_FWD="
-		iifname \"$LAN\" ip daddr @mb_ru4 accept
-		iifname \"$LAN\" ip6 daddr @mb_ru6 accept"
+		iifname \"$LAN\" ${MATCH_PROTOCOL}ip daddr @mb_ru4 accept
+		iifname \"$LAN\" ${MATCH_PROTOCOL}ip6 daddr @mb_ru6 accept"
 fi
 
 # force-proxy (MB_FORCE_PROXY): сырой пользовательский список «через туннель» (UCI custom_proxy).
@@ -109,27 +137,33 @@ fi
 # Corporate sets are always present so the observer can change only their elements
 # in one nft transaction. Boot/reload defaults to direct until health is confirmed.
 CORP_SETS="
- set corp_exact_direct { type ipv4_addr . inet_service; }
- set corp_exact_proxy { type ipv4_addr . inet_service; }
- set corp_wild_direct { type ipv4_addr; }
- set corp_wild_proxy { type ipv4_addr; }"
-# The file is generated in a root-only directory by the runtime coordinator.
-# Missing state means empty rules, never proxy-on-boot by inference from UCI.
-CORP_FILE="${MB_CORPORATE_SETS:-/tmp/mb-runtime/corporate-sets.nft}"
+ set corp_exact_direct { type ipv4_addr . inet_service; flags timeout; }
+ set corp_exact_proxy { type ipv4_addr . inet_service; flags timeout; }
+ set corp_wild_direct { type ipv4_addr; flags timeout; }
+ set corp_wild_proxy { type ipv4_addr; flags timeout; }"
+# Recalculate element lifetimes on every firewall rebuild. A reload must not
+# start the TTL/grace clock of an already installed domain a second time.
+CORP_FILE="${MB_CORPORATE_SETS:-/tmp/mb-runtime/corporate-sets.json}"
 if [ -e "$CORP_FILE" ] || [ -L "$CORP_FILE" ]; then
-	MB_CORPORATE_VALIDATE="$CORP_FILE" ucode -e '
-		import { lstat, dirname } from "fs";
-		let path = getenv("MB_CORPORATE_VALIDATE"), file = lstat(path), parent = lstat(dirname(path));
-		exit(file != null && file.type == "file" && file.uid == 0 && (file.mode & 0o777) == 0o600 &&
-			parent != null && parent.type == "directory" && parent.uid == 0 && (parent.mode & 0o777) == 0o700 ? 0 : 1);
-	' || { echo 'unsafe corporate policy file' >&2; exit 1; }
-	CORP_SETS="$(cat "$CORP_FILE")"
+	CORP_LIB="${MB_CORPORATE_LIB:-/usr/share/rpcd/ucode/lib/monkey-business}"
+	CORP_SETS="$(ucode -L "$CORP_LIB/generator/*.uc" -L "$CORP_LIB/runtime/*.uc" -e '
+		import { lstat, dirname, readfile } from "fs";
+		import { privateJson } from "private-store";
+		import { declarations } from "corporate-nft";
+		let path = ARGV[0], parent = lstat(dirname(path)), file = lstat(path);
+		if (parent == null || parent.type != "directory" || parent.uid != 0 || (parent.mode & 0o777) != 0o700 ||
+			file == null || (file.mode & 0o777) != 0o600) exit(1);
+		let state = privateJson(path, 1048576);
+		if (state == null) exit(1);
+		let now = +split(readfile("/proc/uptime"), " ")[0];
+		print(declarations(state.rules, state.policies, state.dns, now));
+	' "$CORP_FILE")" || { echo 'unsafe corporate policy file' >&2; exit 1; }
 fi
 CORP_PRE="
  iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_direct return
- iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy $COUNTER tproxy ip to :$PORT meta mark set $MARK accept
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy $COUNTER tproxy ip to 127.0.0.1:$CORP_PORT meta mark set $MARK accept
  iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_direct return
- iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_proxy $COUNTER tproxy ip to :$PORT meta mark set $MARK accept"
+ iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr @corp_wild_proxy $COUNTER tproxy ip to 127.0.0.1:$CORP_PORT meta mark set $MARK accept"
 CORP_FWD="
  iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_direct accept
  iifname \"$LAN\" meta l4proto { tcp, udp } ip daddr . th dport @corp_exact_proxy drop
@@ -156,6 +190,41 @@ if [ "$KILL" = 1 ]; then
 	}"
 fi
 
+PREROUTING="
+	chain prerouting {
+		type filter hook prerouting priority mangle; policy accept;$CORP_PRE
+		ip daddr $V4_LOCAL return
+		ip6 daddr $V6_LOCAL return
+		iifname \"$LAN\" meta l4proto { tcp, udp } th dport 53 return$FORCE_PRE$BYPASS_PRE
+		iifname \"$LAN\" meta l4proto { tcp, udp } $COUNTER tproxy to :$PORT meta mark set $MARK
+	}"
+if [ "$DNS_ONLY" = 1 ]; then
+	PREROUTING=""
+	FORWARD=""
+fi
+
+DNS_REDIRECT="iifname \"$LAN\" meta l4proto { tcp, udp } th dport 53 $COUNTER redirect to :$DNS_PORT"
+DNS_STARTUP=""
+if [ "$DNS_BLOCK" = 1 ]; then
+	DNS_REDIRECT=""
+	DNS_STARTUP="
+	chain dns_startup {
+		type filter hook prerouting priority -106; policy accept;$CORP_DNS
+		iifname \"$LAN\" meta l4proto { tcp, udp } th dport 53 $COUNTER drop
+	}"
+fi
+# nft changes the rule, not the existing NAT decision of a reused DNS socket.
+previous_dns="$(nft list chain inet monkey_business dns_dnat 2>/dev/null |
+	awk '$1 == "iifname" && $(NF-2) == "redirect" && $(NF-1) == "to" && $NF ~ /^:530[01]$/ {
+		gsub(/"/, "", $2); print $2, substr($NF, 2); exit
+	}')"
+old_port=''
+if [ -n "$previous_dns" ] && { [ "${previous_dns#* }" != "$DNS_PORT" ] || [ "$DNS_BLOCK" = 1 ]; }; then
+	command -v conntrack >/dev/null || exit 1
+	old_lan="${previous_dns% *}"
+	old_port="${previous_dns#* }"
+fi
+
 # Сначала nft (set -e прервёт при сбое ДО policy-routing -> нет окна утечки с ip-rule без nft).
 # Своп таблицы ОДНОЙ транзакцией: отдельный `nft delete table` перед созданием открывал окно, в
 # котором нет ни kill-switch, ни tproxy — форвард LAN->WAN уходил открытым через fw4 (на каждом
@@ -168,20 +237,30 @@ fi
 nft -f - <<EOF || exit 1
 table inet monkey_business
 delete table inet monkey_business
-table inet monkey_business {$BYPASS_SETS$FORCE_SETS$CORP_SETS
-	chain prerouting {
-		type filter hook prerouting priority mangle; policy accept;$CORP_PRE
-		ip daddr $V4_LOCAL return
-		ip6 daddr $V6_LOCAL return
-		iifname "$LAN" meta l4proto { tcp, udp } th dport 53 return$FORCE_PRE$BYPASS_PRE
-		iifname "$LAN" meta l4proto { tcp, udp } $COUNTER tproxy to :$PORT meta mark set $MARK
-	}
+table inet monkey_business {$BYPASS_SETS$FORCE_SETS$CORP_SETS$PREROUTING
 	chain dns_dnat {
 		type nat hook prerouting priority -105; policy accept;$CORP_DNS
-		iifname "$LAN" meta l4proto { tcp, udp } th dport 53 $COUNTER redirect to :$DNS_PORT
-	}$FORWARD
+		$DNS_REDIRECT
+	}$DNS_INPUT$DNS_STARTUP$FORWARD
 }
 EOF
+if [ -n "${old_port:-}" ]; then
+	for family in 4 6; do
+		addrs="$(ip "-$family" addr show dev "$old_lan")" || exit 1
+		for addr in $(printf '%s\n' "$addrs" | awk '$1 == "inet" || $1 == "inet6" { split($2, a, "/"); print a[1] }'); do
+			for proto in udp tcp; do
+				if ! result="$(LC_ALL=C conntrack -D -f "ipv$family" -p "$proto" --dport 53 \
+					--reply-port-src "$old_port" --reply-src "$addr" --dst-nat 2>&1)"; then
+					case "$result" in *': 0 flow entries have been deleted.') ;; *) printf '%s\n' "$result" >&2; exit 1 ;; esac
+				fi
+			done
+		done
+	done
+fi
+if [ "$DNS_ONLY" = 1 ]; then
+	MB_KEEP_DNS=1 sh "${0%/*}/flush.sh"
+	exit $?
+fi
 
 # Элементы force-сетов — отдельной транзакцией, по той же причине, что и RU-сеты ниже: запись, которую
 # не примет nft, не должна ронять документ с kill-switch. Загружаем ПООДИНОЧКЕ и ДО RU-сетов.

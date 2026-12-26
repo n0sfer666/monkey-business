@@ -28,8 +28,22 @@ assert(call('monkey-business', 'routing_get', {}, reader)[0] == 0, 'read-only ro
 assert(call('monkey-business', 'routing_apply', {}, reader)[0] != 0, 'read-only mutation accepted');
 let write = call('monkey-business', 'routing_apply', {}, writer);
 assert(write[0] == 0 && write[1].error == 'invalid_request', 'writer routing dispatch positive control failed');
+let dns = call('monkey-business', 'dns_validate', { doh_backup: '0', doh_url: '' }, writer);
+assert(dns[0] == 0 && dns[1].ok, 'writer DNS validation dispatch failed');
+let reserve = { direct_dns: '10.2.0.2', direct_dns_backup: '10.2.0.2', doh_backup: '0', doh_url: '' };
+let readPreflight = call('monkey-business', 'dns_validate', reserve, reader);
+assert(readPreflight[0] == 0 && readPreflight[1].error == 'invalid_direct_dns_backup',
+	'read-only preflight changed the existing DNS validation ACL');
+let rejectedDns = call('monkey-business', 'dns_validate', reserve, writer);
+assert(rejectedDns[0] == 0 && rejectedDns[1].error == 'invalid_direct_dns_backup', 'duplicate direct reserve accepted');
 
-for (let method in ['availability_start', 'availability_cancel', 'availability_settings_get', 'availability_settings_apply', 'servers_order_apply', 'check_exit'])
+let hwid = call('monkey-business', 'subscription_hwid', {}, writer);
+assert(hwid[0] == 0 && hwid[1].error == 'invalid send', 'writer subscription_hwid dispatch positive control failed');
+let identity = call('monkey-business', 'subscription_identity_set', {}, writer);
+assert(identity[0] == 0 && identity[1].error == 'invalid identity', 'writer subscription_identity_set dispatch positive control failed');
+for (let method in ['availability_start', 'availability_cancel', 'availability_settings_get', 'availability_settings_apply', 'servers_order_apply', 'check_exit', 'subscription_hwid',
+	'subscription_identity', 'subscription_identity_set', 'subscription_owner_missing', 'subscription_owner_ack', 'subscription_owner_save', 'subscription_owner_delete',
+	'owner_capture_start', 'owner_capture_poll', 'owner_capture_cancel'])
 	assert(call('monkey-business', method, {}, reader)[0] != 0, 'read-only dispatch allowed ' + method);
 for (let method in ['servers_ping', 'server_ping', 'subscription_ping']) {
 	let result = call('monkey-business', method, {}, reader);

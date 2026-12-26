@@ -71,11 +71,9 @@ with tempfile.TemporaryDirectory(prefix='mb-transition-') as temporary:
         generator = work / 'generate.uc'
         generator.write_text("""import { readfile } from 'fs';
 import { generateJson } from '/w/src/generator/xray.uc';
-import { declarations } from '/w/src/generator/corporate-nft.uc';
-import { transitionDocument, scope } from '/w/src/runtime/corporate-transition.uc';
+import { transitionDocument } from '/w/src/runtime/corporate-transition.uc';
 let value = json(readfile(ARGV[1]));
 if (ARGV[0] == 'xray') print(generateJson(value));
-if (ARGV[0] == 'sets') print(declarations(value.rules, value.policies));
 if (ARGV[0] == 'guard') print(transitionDocument(value));
 """)
         def generate(kind, value, name):
@@ -101,9 +99,11 @@ if (ARGV[0] == 'guard') print(transitionDocument(value));
             engine = engine_rules(rules)
             time.sleep(.12)
         def firewall(rules, policies):
-            sets = generate('sets', {'rules': rules, 'policies': policies}, 'sets.nft')
+            sets = work / 'sets.json'
+            sets.write_text(json.dumps({'rules': rules, 'policies': policies}))
+            sets.chmod(0o600)
             run('ip', 'netns', 'exec', NAMES[0], 'env', 'MB_LAN_IFACE=tr', 'MB_KILL_SWITCH=0', 'MB_DIRECT_BYPASS=0',
-                'MB_CORPORATE_SETS=' + str(sets), 'sh', '/w/scripts/firewall/apply.sh')
+                'MB_CORPORATE_LIB=/w/src', 'MB_CORPORATE_SETS=' + str(sets), 'sh', '/w/scripts/firewall/apply.sh')
         def request(port=18081):
             return run('ip', 'netns', 'exec', NAMES[1], 'curl', '--disable', '--noproxy', '*', '-sS', '--max-time', '0.4',
                        'http://8.8.8.8:' + str(port), ok=False)
@@ -114,7 +114,7 @@ if (ARGV[0] == 'guard') print(transitionDocument(value));
             run('ip', 'netns', 'exec', NAMES[0], 'nft', 'delete', 'table', 'inet', 'mb_corporate_transition')
         proxy = {'gateway': {'route': 'proxy'}}
         scope_ = {'lan': 'tr', 'rules': [rule], 'policies': proxy}
-        replace([]); firewall([rule], proxy)
+        replace([]); firewall([], {})
         negative = request()
         assert negative.stdout == 'direct', 'negative control: ' + repr([negative.returncode, negative.stdout, negative.stderr])
         before = counter.read_bytes()

@@ -1,8 +1,9 @@
 // Подписка: разбор ответа панели и сохранение списка серверов с УЧЁТОМ ручного порядка.
 
-import { parse } from "../parser/subscription.uc";
+import { fetchChecked, settle } from "./sub-fetch.uc";
 import { selectBest } from "./select.uc";
 import { LEGACY_SUB, isManual, serverSub, activeSubId } from "../lib/subs.uc";
+import { connectionKey } from "../lib/connection-key.uc";
 
 // "upload=0; download=123; total=456; expire=789" -> объект (значения строками)
 function parseUserinfo(s) {
@@ -20,30 +21,6 @@ function parseUserinfo(s) {
 		else if (k == "expire") out.expire = v;
 	}
 	return out;
-}
-
-// Всё, чем задаётся ПОДКЛЮЧЕНИЕ, без имени: по этому же признаку форма узнаёт, что вставленная
-// ссылка ведёт на уже заведённый сервер (переименованный дубль — всё равно дубль).
-//
-// Поля берутся ПО ПРОТОКОЛУ: у hysteria2 учётные данные лежат в password/obfs (без них два разных
-// сервера на одном адресе схлопнулись бы в один), а vless-поля (uuid, security, transport, reality)
-// к его подключению отношения не имеют — форма их у hysteria2-сервера и не хранит, так что общий
-// набор ключей делал бы один и тот же сервер «разным» в зависимости от способа заведения.
-function connectionKey(s) {
-	let base = [ s.protocol || "vless", s.address || "", "" + (s.port || ""), s.sni || "" ];
-	if ((s.protocol || "vless") == "hysteria2") {
-		let ob = (type(s.obfs) == "object") ? s.obfs : {};
-		push(base, s.password || "", ob.type || "", ob.password || "",
-			(s.insecure == "1") ? "1" : "0", s.pin_sha256 || "", s.mport || "");
-		return join("|", base);
-	}
-	let tr = (type(s.transport) == "object") ? s.transport : {};
-	let re = (type(s.reality) == "object") ? s.reality : {};
-	push(base, s.uuid || "", s.security || "", s.flow || "", s.fingerprint || "",
-		(type(s.alpn) == "array") ? join(",", s.alpn) : "",
-		re.publicKey || "", re.shortId || "", re.spiderX || "",
-		tr.type || "", tr.path || "", tr.host || "", tr.mode || "", tr.serviceName || "");
-	return join("|", base);
 }
 
 function serverKey(s) {
@@ -99,6 +76,7 @@ function mergeKeepingOrder(existing, fresh, id) {
 }
 
 const NAME_MAX = 64;
+const OWNER_FIXABLE = { hwid_rejected: true, hwid_device_limit: true, hwid_unavailable: true };
 
 function validUrl(url) {
 	return match(url, /^https:\/\/[^ \t\r\n]+$/i) != null;
@@ -115,14 +93,13 @@ function subscriptionUpdate(ctx, args) {
 	if (!validUrl(url))
 		return { error: "invalid subscription url" };
 
-	let resp = ctx.fetchSubscription(url);
-	if (resp == null || resp.body == null)
-		return { error: "fetch failed", kept: length(ctx.getServers()) };
-
-	let res = parse(resp.body);
-	if (length(res.servers) > 2000) return { error: "subscription_too_large", max: 2000 };
+	let got = fetchChecked(ctx, id, sub, url);
+	if (got.error != null)
+		return got;
+	let resp = got.resp, res = got.parsed;
+	if (length(res.servers) > 2000) return settle(ctx, id, sub, got, { error: "subscription_too_large", max: 2000 });
 	if (length(res.servers) == 0)
-		return { error: "no servers parsed", format: res.format, kept: length(ctx.getServers()) };
+		return settle(ctx, id, sub, got, { error: "no servers parsed", format: res.format, kept: length(ctx.getServers()) });
 
 	let publish = function() {
 		if (ctx.refresh != null) ctx.refresh();
@@ -130,18 +107,20 @@ function subscriptionUpdate(ctx, args) {
 		if (current == null || current.url != sub.url) return { error: 'subscription_conflict' };
 		let merged = mergeKeepingOrder(ctx.getServers(), res.servers, id);
 		let info = resp.userinfo != null && resp.userinfo != '' ? parseUserinfo(resp.userinfo) : null;
+		let enable = got.enable != null && current.send_hwid == null ? got.enable : null;
 		if (ctx.storeSubscription != null) {
-			if (!ctx.storeSubscription(id, url, merged, info)) return { error: 'subscription_commit_failed' };
+			if (!ctx.storeSubscription(id, url, merged, info, enable)) return { error: 'subscription_commit_failed' };
 		} else {
 			if (ctx.setServers(merged) === false) return { error: 'subscription_commit_failed' };
 			ctx.setSubscriptionUrl(id, url);
 			if (info != null) ctx.setUserinfo(id, info);
+			if (enable != null) ctx.setSendHwid(id, enable);
 		}
 		// The applied snapshot remains authoritative after provider changes/removals.
 		if (ctx.getSelectedServer() == null) selectBest(ctx);
 		return { format: res.format, added: length(res.servers), errors: res.errors };
 	};
-	return ctx.withMutation != null ? ctx.withMutation(publish) : publish();
+	return settle(ctx, id, sub, got, ctx.withMutation != null ? ctx.withMutation(publish) : publish());
 }
 
 function newSubId(ctx) {
@@ -184,11 +163,12 @@ function subscriptionAdd(ctx, args) {
 	let empty = emptyActive(ctx);
 	if (ctx.addSubscription(id, cleanName(textArg(args, "name")) || "Subscription", url) === false) return { error: "subscription_commit_failed" };
 	let res = subscriptionUpdate(ctx, { sub: id, url: url });
-	if (res.error != null) {
+	let pending = res.error != null && args?.owner === true && OWNER_FIXABLE[res.error] === true;
+	if (res.error != null && !pending) {
 		ctx.removeSubscription(id, url);
 		return { error: res.error };
 	}
-	res.sub = id;
+	res = pending ? { sub: id, owner_pending: res.error } : { ...res, sub: id };
 	if (empty != null && ctx.setActiveSub(id)) {
 		ctx.removeSubscription(empty, "");
 		res.active_sub = id;
@@ -196,4 +176,4 @@ function subscriptionAdd(ctx, args) {
 	return res;
 }
 
-export { subscriptionUpdate, subscriptionAdd, parseUserinfo, serverKey, connectionKey, mergeKeepingOrder };
+export { subscriptionUpdate, subscriptionAdd, parseUserinfo, serverKey, mergeKeepingOrder };

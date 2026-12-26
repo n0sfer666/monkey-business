@@ -40,7 +40,7 @@ function mkState(servers, subs, active) {
 		anti_dpi: { default_fingerprint: "chrome", xhttp_padding: "0" },
 		subs: subs, servers: servers, selected: "", probeFail: {}, applyErr: null, applies: 0, writes: 0,
 		pingMs: {}, pingDown: {}, pingStore: {}, pinged: [], probed: [], clock: NOW,
-		autoswitch: null, urls: {}, userinfo: {}, fetched: {}, hex: [],
+		autoswitch: null, urls: {}, userinfo: {}, fetched: {}, fetchLog: [], hwid: null, sendHwid: {}, hex: [],
 	};
 }
 
@@ -97,7 +97,33 @@ function mockCtx(st) {
 		},
 		setSubscriptionUrl: function(id, u) { st.urls[id] = u; },
 		setUserinfo: function(id, o) { st.userinfo[id] = o; },
-		fetchSubscription: function(u) { return st.fetched[u]; },
+		fetchSubscription: function(u, hwid) {
+			push(st.fetchLog, { url: u, hwid: hwid });
+			let r = st.fetched[u];
+			return (type(r) == "array") ? shift(r) : r;
+		},
+		fetchOwnerSubscription: function(u, headers) {
+			push(st.fetchLog, { url: u, owner: headers });
+			let r = st.fetched[u];
+			return (type(r) == "array") ? shift(r) : r;
+		},
+		loadOwner: function(id) { return (st.owners || {})[id]; },
+		deviceHwid: function() { return st.hwid; },
+		setSendHwid: function(id, v) {
+			st.sendHwid[id] = v;
+			let s = findSub(st.subs, id);
+			if (s != null)
+				s.send_hwid = v;
+			return true;
+		},
+		enableSendHwid: function(id, u) {
+			let s = findSub(st.subs, id);
+			if (s == null || s.send_hwid != null || s.url != u)
+				return false;
+			st.sendHwid[id] = "1";
+			s.send_hwid = "1";
+			return true;
+		},
 		addSubscription: function(id, name, url) {
 			push(st.subs, { ".name": id, name: name, url: url, auto_update: "1", update_interval: "3600" });
 		},

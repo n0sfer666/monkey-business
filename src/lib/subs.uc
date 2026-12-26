@@ -51,7 +51,7 @@ function subAlive(sub, now) {
 	return subDeath(sub, now) == null;
 }
 
-function nextAlive(subs, from, now) {
+function nextAlive(subs, from, now, usable) {
 	let n = length(subs);
 	let at = 0;
 	for (let i = 0; i < n; i++)
@@ -59,7 +59,7 @@ function nextAlive(subs, from, now) {
 			at = i;
 	for (let k = 1; k < n; k++) {
 		let sub = subs[(at + k) % n];
-		if (subAlive(sub, now))
+		if (subAlive(sub, now) && (usable == null || usable(sub)))
 			return sub;
 	}
 	return null;

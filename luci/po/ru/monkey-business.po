@@ -1,0 +1,557 @@
+msgid ""
+msgstr ""
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Corporate tunnels"
+msgstr "Корпоративные туннели"
+
+msgid "Corporate tunnel"
+msgstr "Корпоративный туннель"
+
+msgid "Gateway address"
+msgstr "Адрес шлюза"
+
+msgid "DNS hostnames require bind-dig on the router, both for Direct and Via VPN."
+msgstr "Для DNS-имён на роутере нужен пакет bind-dig и при прямой маршрутизации, и при маршрутизации через VPN."
+
+msgid "Routing mode"
+msgstr "Режим маршрутизации"
+
+msgid "Choose a routing mode"
+msgstr "Выберите режим маршрутизации"
+
+msgid "Choose a routing mode."
+msgstr "Выберите режим маршрутизации."
+
+msgid "Direct, bypass VPN"
+msgstr "Напрямую, в обход VPN"
+
+msgid "Via VPN"
+msgstr "Через VPN"
+
+msgid "Tunnel requires UDP"
+msgstr "Туннель требует UDP"
+
+msgid "Port (optional)"
+msgstr "Порт (необязательно)"
+
+msgid "Enter a name of 1–64 characters without control characters."
+msgstr "Введите имя длиной от 1 до 64 символов без управляющих символов."
+
+msgid "Enter a public IPv4 address or a full DNS hostname."
+msgstr "Введите публичный IPv4-адрес или полное DNS-имя."
+
+msgid "This IPv4 address is not a valid public gateway."
+msgstr "Этот IPv4-адрес нельзя использовать в качестве публичного адреса шлюза."
+
+msgid "Enter a port from 1 to 65535 or leave it empty."
+msgstr "Введите порт от 1 до 65535 или оставьте поле пустым."
+
+msgid "A rule already uses this gateway and port."
+msgstr "Правило с таким шлюзом и портом уже существует."
+
+msgid "At most 32 corporate tunnels are allowed."
+msgstr "Можно добавить не более 32 корпоративных туннелей."
+
+msgid "This hostname has no public IPv4 addresses."
+msgstr "У этого DNS-имени нет публичных IPv4-адресов."
+
+msgid "The router is missing bind-dig. Install it or enter a public IPv4 address."
+msgstr "На роутере нет пакета bind-dig. Установите его или укажите публичный IPv4-адрес."
+
+msgid "The router’s DNS resolver is unavailable."
+msgstr "DNS-резолвер роутера недоступен."
+
+msgid "The router’s DNS resolver could not find this hostname."
+msgstr "DNS-резолвер роутера не нашёл это имя."
+
+msgid "The router’s DNS lookup timed out."
+msgstr "Истекло время ожидания ответа DNS на роутере."
+
+msgid "The router could not resolve this hostname."
+msgstr "Роутер не смог разрешить это DNS-имя."
+
+msgid "Check the UDP setting."
+msgstr "Проверьте настройку UDP."
+
+msgid "Check the routing settings and try again."
+msgstr "Проверьте настройки маршрутизации и повторите попытку."
+
+msgid "Could not validate routing. Try again."
+msgstr "Не удалось проверить маршрутизацию. Повторите попытку."
+
+msgid "DNS: waiting for lookup"
+msgstr "DNS: ожидание запроса"
+
+msgid "DNS: resolved"
+msgstr "DNS: адреса получены"
+
+msgid "DNS: lookup failed; using last known addresses"
+msgstr "DNS: ошибка запроса; используются последние известные адреса"
+
+msgid "DNS: unresolved"
+msgstr "DNS: нет адресов"
+
+msgid "Overlaps another rule on a gateway IP and port."
+msgstr "Пересекается с другим правилом по IP-адресу шлюза и порту."
+
+msgid "Server not switched:"
+msgstr "Сервер не переключён:"
+
+msgid "Subscription not switched:"
+msgstr "Подписка не переключена:"
+
+msgid "Code: %s"
+msgstr "Код: %s"
+
+msgid "Save or discard your changes on the Servers tab."
+msgstr "Сохрани или сбрось изменения на вкладке «Серверы»."
+
+msgid "The selected item is no longer available. Reload the page and select it again."
+msgstr "Выбранный элемент больше недоступен. Обнови страницу и выбери его снова."
+
+msgid "This server is disabled. Enable it on the Servers tab and try again."
+msgstr "Этот сервер выключен. Включи его на вкладке «Серверы» и попробуй снова."
+
+msgid "This server needs the Hysteria client. Install it under Components or choose another server."
+msgstr "Для этого сервера нужен клиент Hysteria. Установи его в разделе «Компоненты» или выбери другой сервер."
+
+msgid "The subscription has expired. Update it or choose another one."
+msgstr "Срок подписки истёк. Обнови её или выбери другую."
+
+msgid "The subscription has run out of data. Update it or choose another one."
+msgstr "В подписке закончился трафик. Обнови её или выбери другую."
+
+msgid "There are no servers to connect to. Add a server or a subscription."
+msgstr "Нет серверов для подключения. Добавь сервер или подписку."
+
+msgid "No servers are eligible. Enable a server or choose an active subscription."
+msgstr "Нет пригодных серверов. Включи сервер или выбери действующую подписку."
+
+msgid "No working server could be confirmed. Try another server or subscription."
+msgstr "Не удалось подтвердить ни один рабочий сервер. Попробуй другой сервер или подписку."
+
+msgid "The server checks ran out of time. Try again or choose another server."
+msgstr "Время на проверку серверов истекло. Попробуй снова или выбери другой сервер."
+
+msgid "The VPN settings are changing or have changed. Wait for the status to refresh, then try again."
+msgstr "Настройки VPN сейчас меняются или уже изменились. Дождись обновления статуса и попробуй снова."
+
+msgid "You don't have access to this action. Sign in to LuCI again or check your permissions."
+msgstr "Нет доступа к этой операции. Войди в LuCI снова или проверь права."
+
+msgid "The selected server “%s” is not in use. The VPN is connected to “%s”."
+msgstr "Выбранный сервер «%s» не используется. VPN подключён к «%s»."
+
+msgid "“%s” is now the active subscription. The VPN is using server “%s” from subscription “%s”."
+msgstr "Активная подписка изменена на „%s“. VPN использует сервер „%s“ из подписки „%s“."
+
+msgid "The server switch was not sent. Reload the page and try again."
+msgstr "Запрос на смену сервера не отправлен. Обнови страницу и попробуй снова."
+
+msgid "The router did not confirm the result. The switch may have completed. Check the current server or subscription on the Dashboard before retrying."
+msgstr "Роутер не подтвердил результат. Переключение могло выполниться. Проверь текущий сервер или подписку на главной странице, прежде чем повторять запрос."
+
+msgid "Two server entries have the same identity. Refresh the list. If the error persists, report the diagnostic code."
+msgstr "Две записи сервера совпадают. Обнови список. Если ошибка повторится, передай код диагностики."
+
+msgid "The router couldn't save the VPN settings. Check that storage has free space and is writable."
+msgstr "Роутер не смог сохранить настройки VPN. Проверь свободное место и доступность диска для записи."
+
+msgid "The GeoIP/GeoSite databases are missing. Choose “Update geo databases” on the Dashboard."
+msgstr "Не найдены базы GeoIP/GeoSite. Нажми «Обновить базы геоданных» на главной странице."
+
+msgid "Xray rejected the VPN settings. Try another server; if the error persists, report the diagnostic code."
+msgstr "Xray отклонил настройки VPN. Попробуй другой сервер; если ошибка повторится, передай код диагностики."
+
+msgid "This installation does not support Hysteria. Choose a different server type."
+msgstr "Эта установка не поддерживает Hysteria. Выбери сервер другого типа."
+
+msgid "The VPN couldn't start with the new settings. Check the VPN status and report the diagnostic code."
+msgstr "VPN не запустился с новыми настройками. Проверь статус VPN и передай код диагностики."
+
+msgid "The router couldn't apply the VPN routes. Check the VPN status and report the diagnostic code."
+msgstr "Не удалось применить маршруты VPN. Проверь статус VPN и передай код диагностики."
+
+msgid "The switch failed, and the router couldn't confirm that the previous settings were restored. Check the VPN status before retrying."
+msgstr "Переключение завершилось с ошибкой, и роутер не подтвердил восстановление прежних настроек. Проверь статус VPN, прежде чем повторять операцию."
+
+msgid "The router reported an internal error. Check the VPN status and report the diagnostic code."
+msgstr "Роутер сообщил о внутренней ошибке. Проверь статус VPN и передай код диагностики."
+
+msgid "Backup DoH"
+msgstr "Резервный DoH"
+
+msgid "Try Google Public DNS through the VPN when the main DoH returns no IP address"
+msgstr "Использовать Google Public DNS через VPN, если основной DoH не вернул IP-адрес"
+
+msgid "Backup DoH requires a regular HTTPS DoH URL other than Google Public DNS."
+msgstr "Для резервного DoH нужен обычный HTTPS-адрес DoH, не относящийся к Google Public DNS."
+
+msgid "Backup DoH requires Xray 26.10.31 or newer."
+msgstr "Для резервного DoH нужен Xray версии 26.10.31 или новее."
+
+msgid "Could not validate DNS settings. Try again."
+msgstr "Не удалось проверить настройки DNS. Повторите попытку."
+
+msgid "Direct DNS backup"
+msgstr "Прямой резерв DNS"
+
+msgid "Optional IPv4 resolver (UDP port 53) for direct DNS queries if the primary returns no IP address. Unlike Backup DoH, it does not use the VPN. Leave blank to keep the existing DNS behavior."
+msgstr "Необязательный IPv4-резолвер (UDP-порт 53) для прямых DNS-запросов, если основной не вернул IP-адрес. В отличие от резервного DoH, он не использует VPN. Оставьте поле пустым, чтобы сохранить прежнее поведение DNS."
+
+msgid "Direct DNS and its backup must be different IPv4 resolver addresses, neither belonging to this router."
+msgstr "Укажите разные IPv4-адреса основного и резервного прямых DNS-резолверов. Ни один из адресов не должен принадлежать этому роутеру."
+
+msgid "Direct DNS backup requires Xray 26.10.31 or newer."
+msgstr "Для прямого резерва DNS нужен Xray версии 26.10.31 или новее."
+
+msgid "Direct DNS backup requires a valid HTTPS DoH URL."
+msgstr "Для прямого резерва DNS нужен корректный HTTPS-адрес DoH."
+
+msgid "A port required by Direct DNS backup is already in use."
+msgstr "Один из портов, необходимых для прямого резерва DNS, уже занят."
+
+msgid "The router lost its routing state and is restoring it automatically. Routing settings will return here once it is done. To restore now, press Repair now: the VPN reconnects for a few seconds."
+msgstr "Роутер потерял состояние маршрутизации и восстанавливает его автоматически. Настройки маршрутизации вернутся сюда, когда это закончится. Чтобы восстановить сразу, нажмите «Восстановить сейчас»: VPN переподключится на несколько секунд."
+
+msgid "Repair now"
+msgstr "Восстановить сейчас"
+
+msgid "Restoring…"
+msgstr "Восстанавливаю…"
+
+msgid "Not restored. Code: %s"
+msgstr "Не восстановлено. Код: %s"
+
+msgid "Response lost. Reload the page to see the current state."
+msgstr "Ответ потерян. Обновите страницу, чтобы увидеть текущее состояние."
+
+msgid "Routing settings couldn't be loaded. Reload the page; if the error persists, report the diagnostic code."
+msgstr "Не удалось загрузить настройки маршрутизации. Перезагрузи страницу; если ошибка повторяется, передай код диагностики."
+
+msgid "Send device ID (HWID)"
+msgstr "Отправлять ID устройства (HWID)"
+
+msgid "The router’s hardware ID is sent with every fetch of this subscription."
+msgstr "Аппаратный ID роутера отправляется при каждой загрузке этой подписки."
+
+msgid "Turned off: the hardware ID is never sent, even if the provider asks for it."
+msgstr "Выключено: аппаратный ID не отправляется, даже если провайдер его запросит."
+
+msgid "Off for now: turns on by itself when the provider asks for the device ID."
+msgstr "Пока выключено: включится само, когда провайдер запросит ID устройства."
+
+msgid "Device ID setting not saved:"
+msgstr "Настройка ID устройства не сохранена:"
+
+msgid "Nothing was saved."
+msgstr "Ничего не сохранено."
+
+msgid "Add via owner device"
+msgstr "Добавить через устройство владельца"
+
+msgid "The provider requires the device ID (HWID). Turn on the “HWID” switch of this subscription."
+msgstr "Провайдер требует ID устройства (HWID). Включите переключатель «HWID» у этой подписки."
+
+msgid "The provider rejected this device ID."
+msgstr "Провайдер отклонил этот ID устройства."
+
+msgid "The provider’s device limit is reached. Remove an old device in your provider account."
+msgstr "Достигнут лимит устройств у провайдера. Удалите старое устройство в личном кабинете провайдера."
+
+msgid "The provider requires the device ID (HWID), but this router has no hardware ID to send."
+msgstr "Провайдер требует ID устройства (HWID), но у этого роутера нет аппаратного ID для отправки."
+
+msgid "The provider requires the device ID (HWID), and the test stand never sends it."
+msgstr "Провайдер требует ID устройства (HWID), а тестовый стенд его никогда не отправляет."
+
+msgid "The provider returned placeholder servers instead of real ones."
+msgstr "Провайдер вернул серверы-заглушки вместо настоящих."
+
+msgid "Subscription “%s” update failed: %s"
+msgstr "Не удалось обновить подписку «%s»: %s"
+
+msgid "Couldn't fetch the subscription"
+msgstr "Не удалось загрузить подписку"
+
+msgid "Enter a header name"
+msgstr "Введите имя заголовка"
+
+msgid "Use Latin letters, digits and hyphens, up to 64 characters"
+msgstr "Латинские буквы, цифры и дефис, до 64 символов"
+
+msgid "%s is a transport header: the router sets its own, it must not be repeated"
+msgstr "%s — транспортный заголовок: роутер подставит свой, повторять его нельзя"
+
+msgid "%s is already in the list"
+msgstr "%s уже есть в списке"
+
+msgid "The value must be 1 to 256 characters long"
+msgstr "Значение — от 1 до 256 символов"
+
+msgid "Only Latin letters, digits and ASCII symbols are allowed"
+msgstr "Допустимы только латинские буквы, цифры и символы ASCII"
+
+msgid "The device ID is 10 to 64 Latin letters, digits, “=” or “-”"
+msgstr "ID устройства — от 10 до 64 латинских букв, цифр, «=» или «-»"
+
+msgid "Captured from the device %s"
+msgstr "Захвачено с устройства %s"
+
+msgid "Entered manually"
+msgstr "Введён вручную"
+
+msgid "captured %s"
+msgstr "захвачен %s"
+
+msgid "Profile saved %s"
+msgstr "Профиль сохранён %s"
+
+msgid "check the values before saving"
+msgstr "проверьте значения перед сохранением"
+
+msgid "x-hwid is required"
+msgstr "x-hwid обязателен"
+
+msgid "The provider rejected the owner device profile: placeholders came instead of servers. The server list is unchanged, the profile is saved."
+msgstr "Провайдер отверг профиль устройства владельца: вместо серверов пришли заглушки. Список серверов не изменён, профиль сохранён."
+
+msgid "The owner device profile is missing or damaged. Capture or enter it again."
+msgstr "Профиль устройства владельца отсутствует или повреждён. Захватите или введите его заново."
+
+msgid "The test stand sends the owner device profile only to a private address."
+msgstr "Стенд отправляет профиль устройства владельца только на частный адрес."
+
+msgid "Confirm that you understand the risk of the subscription being blocked."
+msgstr "Подтвердите, что понимаете риск блокировки подписки."
+
+msgid "The router rejected one of the headers."
+msgstr "Роутер отклонил один из заголовков."
+
+msgid "The router couldn't save the profile. Check that storage has free space and is writable."
+msgstr "Роутер не смог сохранить профиль. Проверьте, что в хранилище есть место и оно доступно для записи."
+
+msgid "Capture is unavailable on this router."
+msgstr "Захват недоступен на этом роутере."
+
+msgid "Too many captures are running. Wait a few minutes and try again."
+msgstr "Запущено слишком много захватов. Подождите несколько минут и попробуйте снова."
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "%s left"
+msgstr "ещё %s"
+
+msgid "New link"
+msgstr "Новая ссылка"
+
+msgid "Link expired"
+msgstr "Ссылка истекла"
+
+msgid "Time is up, the link no longer works"
+msgstr "Время вышло, ссылка больше не работает"
+
+msgid "Enter manually"
+msgstr "Ввести вручную"
+
+msgid "Link is stale"
+msgstr "Ссылка устарела"
+
+msgid "Another capture replaced this link or the router restarted"
+msgstr "Ссылку заменил другой захват или роутер перезагрузился"
+
+msgid "In Happ: “+” → add a subscription from a QR code or from the clipboard"
+msgstr "В Happ: «+» → добавить подписку из QR-кода или из буфера обмена"
+
+msgid "Wait for the “✅ Data received” node in Happ"
+msgstr "Дождитесь в Happ узла «✅ Данные получены»"
+
+msgid "Delete this subscription in Happ, it is no longer needed"
+msgstr "Удалите эту подписку в Happ — она больше не нужна"
+
+msgid "Link for Happ"
+msgstr "Ссылка для Happ"
+
+msgid "Copy"
+msgstr "Копировать"
+
+msgid "Link copied"
+msgstr "Ссылка скопирована"
+
+msgid "Copy it manually"
+msgstr "Скопируйте вручную"
+
+msgid "QR code of the link for Happ"
+msgstr "QR-код ссылки для Happ"
+
+msgid "Creating a link…"
+msgstr "Создаю ссылку…"
+
+msgid "Happ opened the link without a device ID. Turn on HWID sending in Happ and refresh this subscription."
+msgstr "Happ открыл ссылку без ID устройства. Включите в Happ отправку HWID и обновите эту подписку."
+
+msgid "Waiting for a request from Happ…"
+msgstr "Жду запрос от Happ…"
+
+msgid ""
+"Capture is unavailable: the router has no %s module, so nothing can accept "
+"the request from Happ. You can enter the headers manually."
+msgstr ""
+"Захват недоступен: на роутере нет модуля %s, принять запрос от Happ некому. "
+"Заголовки можно ввести вручную."
+
+msgid "Profile saved and verified: %d servers received."
+msgstr "Профиль сохранён и проверен: получено серверов — %d."
+
+msgid "Save and verify"
+msgstr "Сохранить и проверить"
+
+msgid "Verifying…"
+msgstr "Проверяю…"
+
+msgid "Add header"
+msgstr "Добавить заголовок"
+
+msgid "%d of %d"
+msgstr "%d из %d"
+
+msgid "Not accepted from Happ: %s"
+msgstr "Не принято от Happ: %s"
+
+msgid "header"
+msgstr "заголовка"
+
+msgid "Value of %s"
+msgstr "Значение %s"
+
+msgid "Remove header %s"
+msgstr "Удалить заголовок %s"
+
+msgid "Header name"
+msgstr "Имя заголовка"
+
+msgid "Discard the changes?"
+msgstr "Отменить изменения?"
+
+msgid "The headers you entered will not be saved."
+msgstr "Введённые заголовки не сохранятся."
+
+msgid "Keep editing"
+msgstr "Продолжить правку"
+
+msgid "Discard"
+msgstr "Отменить"
+
+msgid "Hide ID"
+msgstr "Скрыть ID"
+
+msgid "Show ID"
+msgstr "Показать ID"
+
+msgid "Now sent:"
+msgstr "Сейчас отправляется:"
+
+msgid "the owner device profile"
+msgstr "профиль устройства владельца"
+
+msgid "the router ID"
+msgstr "ID роутера"
+
+msgid "Whose ID to send"
+msgstr "Чей ID отправлять"
+
+msgid "Router"
+msgstr "Роутер"
+
+msgid "Owner device"
+msgstr "Устройство владельца"
+
+msgid "Delete the owner device profile?"
+msgstr "Удалить профиль устройства владельца?"
+
+msgid "The router will send its own ID again. To use the owner device later, capture or enter the headers again."
+msgstr "Роутер снова будет отправлять свой ID. Чтобы потом вернуть устройство владельца, захватите или введите заголовки заново."
+
+msgid "Delete profile"
+msgstr "Удалить профиль"
+
+msgid "Recapture"
+msgstr "Перезахватить"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Capture from the device"
+msgstr "Захватить с устройства"
+
+msgid "The router shows a QR code. Add it to Happ as a subscription and the router records the headers Happ sends."
+msgstr "Роутер покажет QR-код. Добавьте его в Happ как подписку — роутер запишет заголовки, которые шлёт Happ."
+
+msgid "Fill in the headers yourself. x-hwid, the device ID from Happ, is required."
+msgstr "Заполните заголовки сами. Обязателен x-hwid — ID устройства из Happ."
+
+msgid "I understand the risk of the subscription being blocked"
+msgstr "Понимаю риск блокировки подписки"
+
+msgid "Device ID for the provider"
+msgstr "ID устройства для провайдера"
+
+msgid "%s · which headers the router sends when fetching the subscription"
+msgstr "%s · какие заголовки роутер шлёт при загрузке подписки"
+
+msgid "The subscription was deleted."
+msgstr "Подписка удалена."
+
+msgid "Profile not deleted:"
+msgstr "Профиль не удалён:"
+
+msgid "This bypasses the provider terms:"
+msgstr "Это обход условий провайдера:"
+
+msgid "the router poses as your device. The provider may detect it (a different TLS fingerprint, one device from two IPs when you are away) and block the subscription. If the router has already sent its own ID, remove its device in the provider account."
+msgstr "роутер выдаёт себя за ваше устройство. Провайдер может это распознать (другой TLS-отпечаток, одно устройство с двух IP, когда вы не дома) и заблокировать подписку. Если раньше роутер уже отправлял свой ID, удалите его устройство в кабинете провайдера."
+
+msgid "These headers are sent with every subscription fetch while the HWID switch is on."
+msgstr "Эти заголовки уходят при каждой загрузке подписки, пока включён переключатель HWID."
+
+msgid "The test stand does not send HWID"
+msgstr "На стенде HWID не отправляется"
+
+msgid "No ID source found on this hardware"
+msgstr "На этом железе не найден источник ID"
+
+msgid "The owner device profile is sent: the Happ headers from your phone."
+msgstr "Отправляется профиль устройства владельца: заголовки Happ с вашего телефона."
+
+msgid "Configure the device ID sent"
+msgstr "Настроить отправку ID устройства"
+
+msgid "the owner device profile is sent"
+msgstr "отправляется профиль устройства владельца"
+
+msgid "Device ID settings are unavailable:"
+msgstr "Настройки ID устройства недоступны:"
+
+msgid "Reload failed:"
+msgstr "Не удалось перезагрузить данные:"
+
+msgid "nothing, the profile is missing"
+msgstr "ничего, профиля нет"
+
+msgid "Nothing is sent: the owner device profile is missing. Capture it again in the settings."
+msgstr "Ничего не отправляется: профиля устройства владельца нет. Захватите его заново в настройках."
+
+msgid "the owner device profile is missing"
+msgstr "профиля устройства владельца нет"
+
+msgid "The profile is saved, but the provider did not answer or returned an error. Try again later."
+msgstr "Профиль сохранён, но провайдер не ответил или вернул ошибку. Попробуйте позже."
+
+msgid "No reply from the router. Refresh its status and try again."
+msgstr "Роутер не ответил. Обновите его статус и попробуйте снова."

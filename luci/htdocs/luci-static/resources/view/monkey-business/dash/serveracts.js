@@ -6,6 +6,7 @@
 'require view.monkey-business.model.servers as model';
 'require view.monkey-business.dash.sortping as sortping';
 'require view.monkey-business.dash.unsaved as unsaved';
+'require view.monkey-business.model.switch-notice as messages';
 
 function pinged(apply) {
   return function (res) {
@@ -15,21 +16,21 @@ function pinged(apply) {
 }
 
 function connected(s, res) {
+  if (res && res.error) return notice.report(messages.rejected('server', res.error_code));
+  if (!res || res.ok !== true) return notice.report(messages.unknown());
   if (res.unchanged) return notice.show(_('Already on %s.').format(s.tag), 'info');
   if (res.skipped === 'disabled')
     return notice.show(
       _('%s is now first. The VPN is off — it connects there when you turn it on.').format(s.tag),
       'info',
     );
-  if (
-    res.server_ref
-      ? availability.key(res.server_ref) !== availability.key(availability.ref(s))
-      : res.server_id && res.server_id !== s.id
-  )
-    return notice.show(
-      _('%s did not answer — connected to %s instead.').format(s.tag, res.server || res.server_id),
-      'warning',
-    );
+  if (typeof res.server !== 'string' || !res.server || typeof res.server_id !== 'string' || !res.server_id)
+    return notice.report(messages.unknown());
+  var different = res.server_ref
+    ? availability.key(res.server_ref) !== availability.key(availability.ref(s))
+    : res.server_id !== s.id;
+
+  if (different) return notice.report(messages.serverFallback(s.tag, res.server));
   notice.show(_('Connected to %s.').format(s.tag), 'info');
 }
 
@@ -58,16 +59,23 @@ return baseclass.extend({
   },
 
   connect: function (s) {
-    return unsaved
-      .check(false)
-      .then(function (err) {
-        return err ? { error: err } : api.serverConnect(s.id, availability.ref(s));
-      })
-      .then(function (res) {
-        if (res && res.error) return notice.show(_('Not connected: ') + res.error, 'warning');
-        connected(s, res || {});
-      })
-      .catch(notice.fail(_('Connect error: ')));
+    return unsaved.check(false).then(
+      function (err) {
+        if (err) return notice.report(messages.rejected('server', 'unsaved'));
+
+        return api.serverConnect(s.id, availability.ref(s)).then(
+          function (res) {
+            connected(s, res);
+          },
+          function (error) {
+            notice.report(messages.requestError('server', error));
+          },
+        );
+      },
+      function () {
+        notice.report(messages.unsent());
+      },
+    );
   },
 
   sort: function (items, byId, enabled) {

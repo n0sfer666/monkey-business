@@ -53,19 +53,25 @@ var CONTROLS = {
   },
 };
 
-function renderRow(s, r, errors, onChange, ro) {
+function renderRow(s, r, errors, validators, onChange, ro) {
   var id = 'mb-' + s.sid + '-' + r.opt;
   var key = s.sid + '.' + r.opt;
   var row;
 
-  function edit(raw) {
-    var value = String(raw).trim();
-    var msg = r.check ? datatype[r.check](value) : null;
-
+  function showError(msg) {
     field.error(row, msg);
     delete errors[key];
     if (msg) errors[key] = msg;
+  }
+
+  function edit(raw) {
+    var value = String(raw).trim();
+
+    if (r.check) showError(datatype[r.check](value));
     store.set(s.sid, r.opt, value);
+    validators.forEach(function (validate) {
+      validate();
+    });
     onChange();
   }
 
@@ -79,10 +85,29 @@ function renderRow(s, r, errors, onChange, ro) {
     control: CONTROLS[r.kind](id, s, r, edit, ro),
   });
 
+  if (r.validate) {
+    validators.push(function () {
+      showError(
+        r.validate(function (opt) {
+          return store.get(s.sid, opt);
+        }),
+      );
+    });
+  }
+
   return row;
 }
 
 function renderSection(s, errors, onChange, ro) {
+  var validators = [];
+  var rows = s.rows.map(function (r) {
+    return renderRow(s, r, errors, validators, onChange, ro);
+  });
+
+  validators.forEach(function (validate) {
+    validate();
+  });
+
   return E(
     'section',
     { class: 'mb-panel mb-set-sec' },
@@ -91,11 +116,7 @@ function renderSection(s, errors, onChange, ro) {
         E('h2', {}, [s.title]),
         E('span', { class: 'mb-muted mb-small' }, field.hint(s.hint, s.brief)),
       ]),
-    ].concat(
-      s.rows.map(function (r) {
-        return renderRow(s, r, errors, onChange, ro);
-      }),
-    ),
+    ].concat(rows),
   );
 }
 

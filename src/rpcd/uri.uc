@@ -6,7 +6,7 @@ import { parseUri } from "../lib/uri.uc";
 import { normalizeUri } from "../parser/subscription.uc";
 import { validateServer } from "../parser/validate.uc";
 import { flattenServer } from "../lib/servermap.uc";
-import { connectionKey } from "./subscription.uc";
+import { connectionKey } from "../lib/connection-key.uc";
 import { serverToUri } from "../lib/serveruri.uc";
 import { isManual } from "../lib/subs.uc";
 

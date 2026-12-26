@@ -56,57 +56,39 @@ The app needs these packages on the router:
 
 ## 2. Deploy the application files
 
-**Recommended: `make deploy`.** From the repo checkout:
+**First installation: `make deploy`.** From the repo checkout:
 
 ```sh
-npm ci                            # once: ESLint + Prettier for the JS checks
+make setup HOST=root@<router-ip>  # once: Docker images, JS deps, SSH key on the router
 make deploy HOST=root@<router-ip>
 ```
 
-`make deploy` is a thin wrapper (`scripts/deploy.sh`) around the dev deployer. It exists so a
-push to real hardware is safe and one-line: it first runs the local checks
-(`make lint check test-unit`) so you never ship broken code, then sets the device defaults
-(SSH port 22) and hands off to `scripts/deploy-vm.sh` for the actual copy. Re-running it is an
-**update** — files are refreshed while your `/etc/config/monkey-business` (servers, selection,
-settings) is kept intact. Optional env overrides (prefix the command, e.g.
-`MB_PASS=secret make deploy HOST=…`): `MB_PORT` (SSH port), `MB_PASS` (root password if you don't
-use a key), `MB_SKIP_CHECKS=1` (skip the pre-flight checks when Docker isn't available).
-
-Under the hood it calls `scripts/deploy-vm.sh`, which you can also run directly for finer control
-(this is what `make deploy` ends up executing):
+The installer refuses to overwrite an existing Monkey Business installation. For a configured
+gateway, use a trusted SSH key and run:
 
 ```sh
-MB_VM_SSH_HOST=root@<router-ip> \
-MB_VM_SSH_PORT=22 \
-MB_VM_SSH_PASS=<root-password> \
-  sh scripts/deploy-vm.sh
+make update HOST=root@<router-ip>
+make update HOST=root@<router-ip> DIAGNOSTICS=1  # explicitly start the SD journal
 ```
 
-```nu
-# nushell
-with-env {
-  MB_VM_SSH_HOST: "root@<router-ip>",
-  MB_VM_SSH_PORT: "22",
-  MB_VM_SSH_PASS: "<root-password>"
-} { sh scripts/deploy-vm.sh }
-```
+Update runs `lint`, `check` and `test-unit` before connecting to the router. It does not install
+packages, reapply the VPN config or change DNS, firewall rules, or the selected server. It
+reloads only RPC and the relevant observer, recovery and journal processes. If verification
+fails, it restores the previous files and journal setting. On incomplete rollback it prints
+the path to the private backup in `/tmp`; preserve it and do not retry blindly.
 
-**With an SSH key** (recommended) — authorize it once (`ssh-copy-id root@<router-ip>`), then drop
-`MB_VM_SSH_PASS` entirely; the script uses plain `ssh`/`scp`, so your key/agent is picked up
-automatically (no extra flag needed):
-
-```sh
-MB_VM_SSH_HOST=root@<router-ip> MB_VM_SSH_PORT=22 sh scripts/deploy-vm.sh
-```
-
-```nu
-# nushell
-with-env { MB_VM_SSH_HOST: "root@<router-ip>", MB_VM_SSH_PORT: "22" } { sh scripts/deploy-vm.sh }
-```
+Use `MB_PORT` if SSH does not use port 22. `MB_PASS` and `MB_SKIP_CHECKS` apply only to initial
+installation, not update. Keep the target in your SSH known hosts.
 
 `<router-ip>` is the router's LAN address — usually `192.168.1.1` (private `192.168.x.x`). Double-check
 it: `191.168.x.x` is a *public* internet address, not your LAN, and will fail with
 `Connection closed … / lost connection`.
+
+`make setup` needs only Docker Desktop and Apple's command-line tools. It builds the check and
+tool images, installs ESLint/Prettier into `node_modules`, and adds your SSH key to
+`/etc/dropbear/authorized_keys` (asking for the root password once). The Russian LuCI catalog
+(`po2lmo`) and the incident clock helper are built in Docker during deploy. `MB_PO2LMO`,
+`MB_CLOCK_BIN` and `MB_CLOCK_CC` are optional overrides for your own tools.
 
 What this does:
 
@@ -119,9 +101,10 @@ What this does:
     shared downloader → `fetch.sh`,
   - watchdog → `/etc/init.d/monkey-business-observer` + observer/recovery/job helpers, bypass-set builder →
     `ruset.sh`.
-- **Checks runtime deps** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`, `coreutils-timeout`, `flock`, `conntrack`, `curl`, the ucode/rpcd modules) and
-  installs missing ones one at a time. If a required package fails, **the deploy fails**: silently
-  handing over a router without xray is worse than not deploying (override: `MB_ALLOW_MISSING=1`).
+- **Checks runtime deps** (`xray-core`, `kmod-nft-tproxy`, `kmod-nft-socket`, `ucode-mod-socket`,
+  `coreutils-timeout`, `flock`, `conntrack`, `curl`, and the ucode/rpcd modules) and installs
+  missing ones before placing application files. Install `bind-dig` separately before adding
+  corporate hostname rules; IPv4 rules do not require it.
 - **Installs NIC firmware v1** (`nicfw.sh apply`) when the `r8152` driver is present — see Section 9.
 - **Registers NIC/subscription cron and enables the procd observer** and enables `cron` — idempotent, so re-deploys don't duplicate
   them: `monkey-business-observer` (procd, Section 8) and `* * * * * …/nicwatch.sh` (USB NIC
@@ -131,8 +114,6 @@ What this does:
 - **Downloads the geo databases** if `/usr/share/xray/{geoip,geosite}.dat` are missing, then builds
   the kernel bypass sets (`ruset.sh build`). Neither is fatal: if the download fails you can still
   do it later from the UI, and without the sets local traffic simply goes direct *through* Xray.
-- **Preserves your existing `/etc/config/monkey-business`** across re-deploys (treated as a conffile).
-- Installs any missing runtime deps via `apk` (idempotent).
 - Restarts `rpcd` and verifies the ubus object registered:
   `>> OK: ubus-объект monkey-business зарегистрирован`.
 
@@ -148,8 +129,8 @@ What this does:
 > (`COPYFILE_DISABLE=1`). If you ever copy files to the router by other means, make sure no `._*`
 > end up under `/usr/share/rpcd/ucode/` — rpcd-mod-ucode tries to compile them and errors out.
 
-Prefer key-based SSH over a password if you can (`ssh-copy-id root@<router-ip>`), then omit
-`MB_VM_SSH_PASS`.
+`make setup` installs the SSH key, so deploy and update need no password. Do not use
+`ssh-copy-id`: Dropbear on OpenWrt reads `/etc/dropbear/authorized_keys`, not `~/.ssh`.
 
 Verify the backend is up:
 
@@ -193,7 +174,7 @@ From the shell instead:
 In **LuCI → … → Servers**:
 
 - **Subscription:** *+ Add subscription*, paste your provider URL, *Add & fetch*. Servers are
-  imported (format auto-detected: base64 list or URI list); if the fetch fails, nothing is saved. On a fresh
+  imported (format auto-detected: base64 list, URI list or xray-JSON with VLESS and Hysteria 2 outbounds); if the fetch fails, nothing is saved. On a fresh
   install the new subscription replaces the empty default one as the active one. The list order is your priority — drag to
   reorder; the first server is the active one. Re-fetch preserves your manual order.
   More than one provider: add another — see [§10](#10-multiple-subscriptions).
@@ -257,9 +238,14 @@ firewall as well as the Xray config; the panel lists what the current pair actua
   `All over DoH` sends everything over DoH.
 - **Anti-DPI** — uTLS fingerprint + optional XHTTP padding.
 
-Custom per-domain/IP overrides (split-tunnel modes only) live on the **Dashboard** as two lists:
+Custom per-domain/IP overrides (in every routing mode) live on the **Dashboard** as two lists:
 *Direct (bypass VPN)* and *Via VPN* — one entry per line: `domain`, `IP/CIDR`, `geosite:NAME` or
-`geoip:NAME`.
+`geoip:NAME`. User rules take priority over the selected mode preset; changing the preset keeps
+both lists intact. Corporate rules have higher priority than these lists.
+
+When Via VPN contains domains or geo lists, the RU kernel bypass for TCP/UDP is disabled so Xray can apply
+these exceptions, including domains that resolve to RU addresses. IP/CIDR-only lists retain it. Other protocols keep the existing geo bypass. TCP/UDP routing then
+depends on Xray; with the kill-switch enabled it is blocked while Xray is down.
 
 Press **Save & Apply**.
 
@@ -281,17 +267,79 @@ reliable one first.
 
 Verify the exit path:
 
-- **Dashboard → Check exit IP** — probes ip-api.com *through the split rules*; you should see your
-  VPN server's country. (Add ip-api.com to the *Direct* list to see your real IP instead.)
+- **Dashboard → Check exit IP** — queries api.ip.sb *through the split rules*. The result shows
+  the external IP and country for that route; a direct exception can return your ISP's IP.
+  Lookup errors explain whether the request timed out, the service refused it, or its response
+  was invalid. An unsuccessful IP lookup does not by itself mean that the VPN is down.
 - From the shell:
   ```sh
-  # ubus call monkey-business check_exit '{"domain":"ip-api.com"}'
+  # ubus call monkey-business check_exit '{}'
   # pidof xray && echo "xray running"
   # nft list table inet monkey_business        # TPROXY ruleset present
   # logread | grep -iE 'xray|monkey-business'  # runtime logs
   ```
 - From a **LAN client** (the real test — this box is your gateway): browse to a foreign site and
   check the observed IP; a local-region site should still report your real IP.
+
+### Keep an incident log across reboots
+
+The on-device journal is off by default, including on upgrade. To enable it explicitly as root over SSH:
+
+```sh
+uci set monkey-business.diagnostics=diagnostics
+uci set monkey-business.diagnostics.enabled=1
+uci commit monkey-business
+/etc/init.d/mb-incident-log restart
+```
+
+Read `/usr/local/monkey-business/diagnostics/events-YYYY-MM-DD.jsonl` as root. Each file
+covers one local event date, up to 512 KiB. The collector keeps today and the previous 29
+local dates and removes older daily files even without new events. The 16 MiB total budget
+includes the closure marker and any existing `events.jsonl` and `events.jsonl.1`; the old
+files are not modified or deleted automatically. At a limit the collector skips new rows
+instead of evicting retained history. It pauses both writes and cleanup until the router
+confirms its clock. Ordinary `logread` remains available.
+Recording resumes once the kernel reports current clock synchronization. This also works
+when the router was already synchronized before installation. The Linux/aarch64 helper is
+built off-device, in Docker by default (`MB_CLOCK_CC` or `MB_CLOCK_BIN` override it); it never sets the time.
+On older BusyBox, a previously confirmed, continuous clock can continue for up to
+8192 seconds between confirmations. A clock step immediately stops both writes and cleanup.
+
+The journal contains selected system, link, VPN, DNS, recovery and RPC events, not connection
+logs or query names. To stop both recording and retention cleanup, set `enabled=0`, commit
+and restart only `mb-incident-log`. A power loss or read-only filesystem can still lose
+recent events; storage failures are reported in `logread` and do not change the VPN.
+
+### Backup DoH and recurrent DNS failures
+
+**Settings → DNS → Backup DoH** is opt-in and needs Xray 26.10.31 or newer. The primary
+stays unchanged. If it returns no IP for an external name, Xray tries Google Public DNS
+(`https://8.8.8.8/dns-query`) through the VPN; the default budget is four seconds for each
+attempt. A shorter client deadline may expire first. A tunnel failure does not send external
+queries to Direct DNS; local split and VPN-bootstrap names never use the Google backup.
+
+If DNS fails again, before switching servers, record router time and `pidof xray`. Compare normal
+resolution from a LAN client (`nslookup example.com <router-ip>`) with DoH probes from the router:
+
+```sh
+doh_probe() {
+  url=$1; shift
+  printf '\000\000\001\000\000\001\000\000\000\000\000\000\007example\003com\000\000\001\000\001' |
+    curl --disable "$@" -fsS --connect-timeout 3 --max-time 6 \
+      -H 'content-type: application/dns-message' --data-binary @- \
+      -w '%{stderr}HTTP %{http_code}; %{time_total}s\n' "$url" | hexdump -C
+}
+for url in https://1.1.1.1/dns-query https://8.8.8.8/dns-query; do
+  doh_probe "$url" --noproxy '*'
+  doh_probe "$url" --noproxy '' --socks5-hostname 127.0.0.1:10808
+done
+```
+
+Substitute the configured primary if different. A valid reply has HTTP 200, the DNS response bit,
+RCODE 0 (low four bits of byte 3, zero-based), and a nonzero answer count (bytes 6–7).
+The SOCKS probe follows split routing: only label it “via VPN” if Xray shows `socks-test -> proxy`
+for the endpoint. Capture the results before restarting the service; a successful later probe
+does not identify what failed on the previous VPN exit.
 
 ---
 
@@ -376,6 +424,16 @@ HTTPS failure uses soft restart, hard restart, confirmed failover and full stop/
 down retries back off from 60 to 600 seconds. Corporate fallback is independent of
 this recovery ladder and respects its own return cooldown.
 
+If the corporate policy snapshot is lost while HTTPS is healthy, recovery runs a
+separate `policy` action: it re-applies the current server without probes or
+reselection, at most once every 600 seconds, and does not reset the ladder. Until
+then the dashboard's Routing panel shows a notice instead of the editor and returns
+by itself once the snapshot is restored. **Repair now** in that notice runs the
+same re-apply immediately; the VPN reconnects for a few seconds. If the current
+server has since left the subscription, the re-apply fails; switching to any server
+works without the snapshot and restores it.
+`update-remote` refuses while recovery is active.
+
 Routing Apply retains the actual outbound even if a subscription changed underneath
 it. Boot reconciliation uses that private snapshot and committed routing. The runtime
 requires cgroup v2/`cgroup.kill`, nft socket-cgroup and TPROXY modules, ucode socket/fs/uci,
@@ -435,7 +493,7 @@ a name and the URL and fetches at once; a failed fetch leaves nothing behind. Ea
 turns it off (on a phone: a switch and a slider). *Fetch* and *Ping* act on that subscription; the
 trash button deletes it together with its servers after a confirmation (manual servers stay; deleting
 the active one makes the next one active). Edits are staged until *Save & Apply*; a changed URL is
-re-fetched then. *Fetch* and *+ Add subscription* commit pending edits first (*Reset* no longer undoes
+re-fetched then. *Fetch*, *+ Add subscription* and the *HWID* switch commit pending edits first (*Reset* no longer undoes
 them) and block the page until the download ends. An existing single-subscription config keeps
 working as is — no migration.
 
@@ -460,6 +518,52 @@ working as is — no migration.
   marked *auto-off* and skipped when connecting until a later ping succeeds (the results live in
   RAM). hysteria2 (UDP) cannot be TCP-pinged and shows *n/a*. The **Off** column in the Servers
   table excludes a server for good; it is still listed and pinged.
+- **Device ID (HWID).** Some providers (Remnawave with a device limit) return real servers only to
+  clients that send a device ID; without it they answer with placeholder servers or `404`. Each
+  subscription row has a *HWID* switch (on a phone: *Send device ID (HWID)*). It starts off and turns
+  on by itself the first time the provider asks for the ID; the fetch is then repeated once with it.
+  Switched off by hand, it stays off. The ID comes from the router's hardware (device-tree serial,
+  DMI, factory MAC) and is hashed, so the raw serial never leaves the router. Each new ID takes one
+  device slot of the subscription. A placeholder answer never replaces the server list: the fetch
+  fails with a message (*device limit*, *rejected*, *requires the device ID*) and the old servers
+  stay. Every fetch sends `User-Agent: monkey-business/<version>`, with or without the ID.
+- **Owner device profile.** Some providers refuse the router's own ID and sell router access as a
+  separate service (*rejected*). The gear next to *HWID* (shown while *HWID* is on) opens *Device ID for
+  the provider*. In *Owner device* mode the router sends the headers your Happ app sends from your phone or
+  computer instead of its own ID. **This works around the provider's terms**: the provider may notice it
+  (a different TLS fingerprint, one device seen from two IP addresses when you are away from home) and
+  block the subscription. The mode stays locked until you tick *I understand the risk of the
+  subscription being blocked*. If the router has already sent its own ID, remove that device in the
+  provider's account. Two ways to get the profile:
+  - *Capture from the device*: the router shows a QR code and a one-time link
+    `http://<router LAN IP>:8099/mb-capture/<token>`, valid for 10 minutes. In Happ on the same LAN tap
+    *+*, add a subscription from the QR code or the clipboard, wait for the *✅ Data received* node, then
+    delete that subscription in Happ. Happ must send its HWID; without it the router asks you to turn it
+    on and keeps waiting. The link is served by a separate uhttpd instance on port 8099
+    (`uhttpd.mb_capture`) that answers private addresses only and needs `uhttpd-mod-ucode`. `make
+    deploy` and `make update` install a module build that matches the installed uhttpd; on a
+    mismatch they leave capture off and print the command to bring both to one build: `apk update &&
+    apk add -u uhttpd uhttpd-mod-ubus uhttpd-mod-ucode`, then repeat `make update`. Without the
+    module the sheet says capture is unavailable and only manual entry works. A phone on a guest
+    Wi-Fi with client isolation cannot reach the link either.
+  - *Enter manually*: header name and value rows; `x-hwid` is required, transport headers (`host`,
+    `cookie`, `accept-encoding` and similar) are not allowed.
+
+  If the provider rejects the router's ID already when you add the subscription, the add sheet offers
+  *Add via owner device*: the subscription is saved without servers and this setup opens right away.
+  Automatic switching never picks a subscription without servers.
+
+  *Save and verify* stores the profile, switches the mode and fetches the subscription. If the provider
+  still answers with placeholders, the fetch fails with *rejected*, the server list stays and there is
+  no fallback to the router's ID. The fetch sends exactly the profile's headers and follows redirects
+  only within the same host: a redirect to another host fails without sending the profile there.
+  Switching back to *Router* keeps the profile. The profile lives in
+  `/etc/monkey-business/owner/<section>.json` (mode 0600), not in UCI. **sysupgrade does not keep it**:
+  `/etc/monkey-business/` is not in the keep-list, while the UCI mode is, so after a sysupgrade every
+  fetch fails with *The owner device profile is missing or damaged* until you capture it again. To keep
+  it, add `/etc/monkey-business/owner/` to `/etc/sysupgrade.conf`; configuration backups then contain
+  your phone's HWID. Changing the subscription URL does not reset the profile: delete it before pointing
+  the subscription at another provider, or that provider receives your phone's headers.
 
 ### Manual check on the router
 
@@ -538,3 +642,28 @@ id, `<B>` the other one (`uci show monkey-business | grep =subscription`). Turn 
    **Apply priority** saves it for the next connection and leaves the running VPN intact.
    Node field edits use their regular configuration flow. See the
    [user guide](routing-availability.md) for freshness and cancellation rules.
+9. **Device ID (HWID).** Only on the router itself: every new device ID takes a slot of the
+   subscription. Pick a subscription whose provider limits devices and put it in auto mode:
+   `uci -q get monkey-business.<A>.send_hwid` prints nothing; if it prints a value, run
+   `uci -q delete monkey-business.<A>.send_hwid && uci commit monkey-business`. Run *Fetch*.
+   Expect: servers are fetched and the switch is on
+   (`uci get monkey-business.<A>.send_hwid` → `1`), or a *rejected* / *device limit* message with
+   the server list unchanged. A *placeholder servers* message means the provider does not mark its
+   placeholders as HWID ones, so auto mode cannot tell what it wants: turn *HWID* on by hand. Switch *HWID* off and run *Fetch*: expect *requires the device ID*,
+   the list unchanged and `send_hwid` → `0`. Switch it back on.
+10. **Owner device profile.** Needs Happ on a phone in the router's LAN; accepting the risk can get the
+    subscription blocked. On the router: `ls /usr/lib/uhttpd_ucode.so` prints the path and
+    `uci -q get uhttpd.mb_capture.ucode_prefix` prints `/mb-capture=…`; LuCI keeps working. With *HWID*
+    on, the gear opens *Device ID for the provider*; *Router* lists the router's headers, `x-hwid`
+    masked. *Owner device*: everything below the warning is disabled until the risk box is ticked.
+    *Capture from the device* shows a QR code, a `http://<LAN IP>:8099/mb-capture/…` link and a 10:00
+    countdown. Add it in Happ with HWID sending off first: Happ shows the *⚠️* node and the sheet asks to
+    turn HWID on. Turn it on and refresh the subscription in Happ: Happ shows *✅ Data received*, the
+    sheet lists the captured headers. *Save and verify*: expect *Profile saved and verified: N servers
+    received* with real servers, the gear in the warning colour,
+    `uci get monkey-business.<A>.hwid_identity` → `owner`, `ls -l /etc/monkey-business/owner/` → `-rw-------`,
+    and `logread | grep -c mb-capture` → `0`. *Edit* → *Save and verify* keeps *Captured from the device*
+    with the same date. Move the profile file out of `/etc/monkey-business/owner/` and reload the page: the
+    row hint reads *Nothing is sent: the owner device profile is missing*, the sheet header *Now sent:
+    nothing, the profile is missing*; move the file back. Delete the capture subscription in Happ.
+    *Router* switches back and *Fetch* uses the router's ID again.

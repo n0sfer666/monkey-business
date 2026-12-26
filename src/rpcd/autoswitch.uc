@@ -20,7 +20,8 @@ function subscriptionAutoswitch(ctx, args) {
 	let reason = (from != null) ? subDeath(findSub(subs, from), now) : null;
 	if (reason == null)
 		return { ok: true, active_sub: from };
-	let to = nextAlive(subs, from, now);
+	let servers = ctx.getServers();
+	let to = nextAlive(subs, from, now, (sub) => length(filter(servers, (sv) => serverSub(sv) == subId(sub))) > 0);
 	if (to == null)
 		return { ok: true, active_sub: from, dead: reason };
 	if (args != null && args.check == true)

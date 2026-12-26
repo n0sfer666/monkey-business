@@ -23,6 +23,15 @@ function subscriptionsView(subs, now) {
 // означает, что watchdog СНЯЛ туннель и LAN идёт напрямую — без этого UI показывал
 // «Starting…» и выглядел как «сейчас поднимется», хотя ничего уже не поднималось.
 
+function liveAutoswitch(ctx, subs) {
+	let a = ctx.getAutoswitch ? ctx.getAutoswitch() : null;
+	if (a == null || findSub(subs, a.from) != null)
+		return a;
+	if (ctx.clearAutoswitch)
+		ctx.clearAutoswitch();
+	return null;
+}
+
 function status(ctx) {
 	let g = ctx.getGlobal();
 	let s = ctx.getSelectedServer();
@@ -47,7 +56,7 @@ function status(ctx) {
 		active_sub: active,
 		reserve: via != null && via != active,
 		subscriptions: subscriptionsView(subs, time()),
-		autoswitch: ctx.getAutoswitch ? ctx.getAutoswitch() : null,
+		autoswitch: liveAutoswitch(ctx, subs),
 		protocol: (s != null) ? (s.protocol || "vless") : null,
 		routing_mode: g.routing_mode,
 		local_region: g.local_region,

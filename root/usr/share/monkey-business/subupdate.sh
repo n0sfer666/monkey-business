@@ -9,7 +9,7 @@
 # раз в сутки в одни и те же LBA (ровно за это выпилили boothealth beat).
 #
 # Env-override (дефолты боевые): MB_SUB_STATE_DIR(/tmp/mb-runtime/subupdate) MB_SUB_RETRY(900)
-# MB_SUB_MIN(600) MB_SUB_MAX(7200) MB_SUB_UBUS_TIMEOUT(60) MB_SUB_NOW(epoch) MB_SUB_WD_LOCK(/tmp/mb-runtime/subupdate-switch.lock)
+# MB_SUB_MIN(600) MB_SUB_MAX(7200) MB_SUB_UBUS_TIMEOUT(90) MB_SUB_NOW(epoch) MB_SUB_WD_LOCK(/tmp/mb-runtime/subupdate-switch.lock)
 # MB_SUB_LOCK_WAIT(30) MB_SUB_SWITCH_TIMEOUT(90) MB_SUB_APPLY_MARGIN(15) MB_SUB_LIB(каталог wdlock.sh).
 set -u
 umask 077
@@ -27,7 +27,7 @@ RETRY="${MB_SUB_RETRY:-900}"
 # обстрел панели, ни в список серверов, который не обновляется сутками.
 MIN="${MB_SUB_MIN:-600}"
 MAX="${MB_SUB_MAX:-7200}"
-UBUS_TIMEOUT="${MB_SUB_UBUS_TIMEOUT:-60}"
+UBUS_TIMEOUT="${MB_SUB_UBUS_TIMEOUT:-90}"
 NOW="${MB_SUB_NOW:-$(date +%s)}"
 WD_LOCK="${MB_SUB_WD_LOCK:-/tmp/mb-runtime/subupdate-switch.lock}"
 LOCK_WAIT="${MB_SUB_LOCK_WAIT:-30}"

@@ -5,6 +5,7 @@ import { isHysteria } from "../generator/hysteria.uc";
 import { candidates, selectWorking } from "./select.uc";
 import { generateJson } from "../generator/xray.uc";
 import { prepareHysteria } from "./hysteria.uc";
+import { validateDnsProfile } from "../generator/direct-dns.uc";
 import { configApply, genConfig } from "./handlers.uc";
 
 function findIndex(servers, id, ref) {
@@ -53,7 +54,9 @@ function live(ctx) {
 
 function connectAtomic(ctx, args) {
 	let id = args != null ? args.id : null, servers = ctx.getServers(), at = findIndex(servers, id, args != null ? args.server_ref : null);
-	if (at < 0) return { error: at == -2 ? 'identity_conflict' : at == -3 ? 'invalid_ref' : 'unknown server' };
+	if (at == -2) return { error: 'identity_conflict' };
+	if (at == -3) return { error: 'invalid_ref' };
+	if (at < 0) return { error: 'unknown server', error_code: length(servers) ? 'unknown_server' : 'no_servers' };
 	let previousSub = ctx.getGlobal().active_sub || '', active = activeSubId(ctx.getSubscriptions(), previousSub);
 	let target = servers[at], error = targetError(ctx, target, active);
 	if (error != null) return { error: error };
@@ -63,13 +66,16 @@ function connectAtomic(ctx, args) {
 		getGlobal: function() { return { ...ctx.getGlobal(), active_sub: desiredSub }; }, setSelected: function() {} };
 	let selection = null;
 	if (isTrue(ctx.getGlobal().enabled)) {
+		error = validateDnsProfile(ctx.getDns(), ctx.xrayVersion, ctx.localAddresses?.(true), ctx.getGlobal());
+		if (error != null) return { error: error };
 		selection = selectWorking(proposed, ctx.defaultDeadline ? ctx.defaultDeadline() - ctx.applyBudget() : ctx.now() + 45);
-		if (selection == null || selection.error != null) return { error: selection != null ? selection.error : 'no_working_server' };
+		if (selection == null) return { error: 'no_working_server', error_code: 'no_usable_servers' };
+		if (selection.error != null) return { error: selection.error };
 	}
 	return ctx.withMutation(function() {
 		ctx.refresh();
 		if (ctx.runtimeFence() != fence || sprintf('%J', ctx.getServers()) != sprintf('%J', servers)) return { error: 'runtime_conflict' };
-		let before = ctx.routingSnapshot();
+		let before = ctx.routingSnapshot(true);
 		if (before.error != null) return { error: before.error };
 		let error = targetError(ctx, target, active);
 		if (error != null) return { error: error };
