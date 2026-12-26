@@ -207,6 +207,8 @@ Override the port with `MB_VM_HTTP_PORT=NNNN make dev` if 8090 is taken
   server off and adds a manual server (`scripts/fixture/seed.uc`). The unreachable server points at
   `127.0.0.1:9` inside the VM, so it fails regardless of the host network. Re-running re-fetches the
   fixture and adds nothing twice.
+  The fixture appends the headers of every request to `.dev-vm/fixture-tls/headers.log` (one JSON
+  array per line), so an owner device profile fetch can be checked header by header.
 
 | Command | Purpose |
 |---------|---------|

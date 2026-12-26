@@ -105,7 +105,7 @@ fixture() {
 	sh scripts/fixture/tls.sh "$FIXTURE_TLS" || die "фикстура: не выпустился тестовый CA"
 	vm "t=\$(mktemp); cat >\$t; grep -qF \"\$(sed -n 2p \$t)\" $CA_BUNDLE || cat \$t >>$CA_BUNDLE; rm -f \$t" <"$FIXTURE_TLS/ca.crt" ||
 		die "фикстура: CA стенда не лёг в $CA_BUNDLE VM"
-	python3 scripts/fixture/serve.py "$FIXTURE_PORT" scripts/fixture/sub.txt "$FIXTURE_TLS/srv.crt" "$FIXTURE_TLS/srv.key" &
+	python3 scripts/fixture/serve.py "$FIXTURE_PORT" scripts/fixture/sub.txt "$FIXTURE_TLS/srv.crt" "$FIXTURE_TLS/srv.key" "$FIXTURE_TLS/headers.log" &
 	server=$!
 	trap 'kill "$server" 2>/dev/null || true' EXIT
 	i=0
