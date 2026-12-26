@@ -149,6 +149,13 @@ test("status shows the autoswitch reason, a manual choice clears it", function()
 	assert(st.autoswitch == null, "ручное переключение стирает плашку");
 });
 
+test("autoswitch from a deleted subscription is hidden and cleared", function() {
+	let st = threeSubs({}, {}, {}, "b");
+	st.autoswitch = { from: "gone", reason: "expired" };
+	assert(hstatus.status(mockCtx(st)).autoswitch == null, "плашка об удалённой подписке скрыта");
+	assert(st.autoswitch == null, "запись об удалённой подписке стёрта");
+});
+
 test("failed manual switch keeps the autoswitch reason", function() {
 	let st = threeSubs({}, {}, {}, "a");
 	st.autoswitch = { from: "c", reason: "expired" };
