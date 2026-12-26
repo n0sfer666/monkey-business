@@ -11,9 +11,17 @@ const CODES = [
   'hwid_unavailable',
   'hwid_dev',
   'placeholder_servers',
+  'owner_rejected',
+  'owner_profile_missing',
+  'owner_dev',
+  'owner_ack_required',
+  'owner_invalid_header',
+  'owner_store_failed',
+  'capture_unavailable',
+  'capture_busy',
 ];
 
-test('every HWID and placeholder code reads as a sentence, not as the code', () => {
+test('every HWID, owner and placeholder code reads as a sentence, not as the code', () => {
   for (const code of CODES) {
     assert.strictEqual(se.known(code), true, code);
     assert.notStrictEqual(se.text(code), code);
