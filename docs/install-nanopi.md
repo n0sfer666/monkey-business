@@ -527,6 +527,36 @@ working as is — no migration.
   device slot of the subscription. A placeholder answer never replaces the server list: the fetch
   fails with a message (*device limit*, *rejected*, *requires the device ID*) and the old servers
   stay. Every fetch sends `User-Agent: monkey-business/<version>`, with or without the ID.
+- **Owner device profile.** Some providers refuse the router's own ID and sell router access as a
+  separate service (*rejected*). The gear next to *HWID* (shown while *HWID* is on) opens *Device ID for
+  the provider*. In *Owner device* mode the router sends the headers your Happ app sends from your phone or
+  computer instead of its own ID. **This works around the provider's terms**: the provider may notice it
+  (a different TLS fingerprint, one device seen from two IP addresses when you are away from home) and
+  block the subscription. The mode stays locked until you tick *I understand the risk of the
+  subscription being blocked*. If the router has already sent its own ID, remove that device in the
+  provider's account. Two ways to get the profile:
+  - *Capture from the device*: the router shows a QR code and a one-time link
+    `http://<router LAN IP>:8099/mb-capture/<token>`, valid for 10 minutes. In Happ on the same LAN tap
+    *+*, add a subscription from the QR code or the clipboard, wait for the *✅ Data received* node, then
+    delete that subscription in Happ. Happ must send its HWID; without it the router asks you to turn it
+    on and keeps waiting. The link is served by a separate uhttpd instance on port 8099
+    (`uhttpd.mb_capture`) that answers private addresses only and needs `uhttpd-mod-ucode`. The deploy
+    tries to install the module; without it the sheet says capture is unavailable and only manual entry
+    works. A phone on a guest Wi-Fi with client isolation cannot reach the link either.
+  - *Enter manually*: header name and value rows; `x-hwid` is required, transport headers (`host`,
+    `cookie`, `accept-encoding` and similar) are not allowed.
+
+  *Save and verify* stores the profile, switches the mode and fetches the subscription. If the provider
+  still answers with placeholders, the fetch fails with *rejected*, the server list stays and there is
+  no fallback to the router's ID. The fetch sends exactly the profile's headers and follows redirects
+  only within the same host: a redirect to another host fails without sending the profile there.
+  Switching back to *Router* keeps the profile. The profile lives in
+  `/etc/monkey-business/owner/<section>.json` (mode 0600), not in UCI. **sysupgrade does not keep it**:
+  `/etc/monkey-business/` is not in the keep-list, while the UCI mode is, so after a sysupgrade every
+  fetch fails with *The owner device profile is missing or damaged* until you capture it again. To keep
+  it, add `/etc/monkey-business/owner/` to `/etc/sysupgrade.conf`; configuration backups then contain
+  your phone's HWID. Changing the subscription URL does not reset the profile: delete it before pointing
+  the subscription at another provider, or that provider receives your phone's headers.
 
 ### Manual check on the router
 
@@ -614,3 +644,19 @@ id, `<B>` the other one (`uci show monkey-business | grep =subscription`). Turn 
    the server list unchanged. A *placeholder servers* message means the provider does not mark its
    placeholders as HWID ones, so auto mode cannot tell what it wants: turn *HWID* on by hand. Switch *HWID* off and run *Fetch*: expect *requires the device ID*,
    the list unchanged and `send_hwid` → `0`. Switch it back on.
+10. **Owner device profile.** Needs Happ on a phone in the router's LAN; accepting the risk can get the
+    subscription blocked. On the router: `ls /usr/lib/uhttpd_ucode.so` prints the path and
+    `uci -q get uhttpd.mb_capture.ucode_prefix` prints `/mb-capture=…`; LuCI keeps working. With *HWID*
+    on, the gear opens *Device ID for the provider*; *Router* lists the router's headers, `x-hwid`
+    masked. *Owner device*: everything below the warning is disabled until the risk box is ticked.
+    *Capture from the device* shows a QR code, a `http://<LAN IP>:8099/mb-capture/…` link and a 10:00
+    countdown. Add it in Happ with HWID sending off first: Happ shows the *⚠️* node and the sheet asks to
+    turn HWID on. Turn it on and refresh the subscription in Happ: Happ shows *✅ Data received*, the
+    sheet lists the captured headers. *Save and verify*: expect *Profile saved and verified: N servers
+    received* with real servers, the gear in the warning colour,
+    `uci get monkey-business.<A>.hwid_identity` → `owner`, `ls -l /etc/monkey-business/owner/` → `-rw-------`,
+    and `logread | grep -c mb-capture` → `0`. *Edit* → *Save and verify* keeps *Captured from the device*
+    with the same date. Move the profile file out of `/etc/monkey-business/owner/` and reload the page: the
+    row hint reads *Nothing is sent: the owner device profile is missing*, the sheet header *Now sent:
+    nothing, the profile is missing*; move the file back. Delete the capture subscription in Happ.
+    *Router* switches back and *Fetch* uses the router's ID again.

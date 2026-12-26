@@ -128,8 +128,9 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
   `ucode_prefix '/mb-capture=/usr/share/monkey-business/capture.uc'`. Только если есть
   `/usr/lib/uhttpd_ucode.so` и хендлер компилируется (`ucode -T`); иначе секция удаляется →
   `capture_unavailable`, ручной ввод работает. `uhttpd.main` не трогается.
-  Вызов: `root/etc/uci-defaults/95-monkey-business-capture` (загрузка) и `capture-setup.sh apply` в
-  `deploy-vm.sh` (register + `ubus call service delete` инстанса + `uhttpd reload`: плановый рестарт
+  Вызов: `capture-setup.sh apply` в `deploy-vm.sh` (uci-defaults удалён в S5: его никто не
+  разворачивал; deploy перед этим пробует `apk add uhttpd-mod-ucode`, неудача — warn, деплой идёт
+  дальше) (register + `ubus call service delete` инстанса + `uhttpd reload`: плановый рестарт
   без счётчика respawn procd, LuCI не перезапускается).
 - Устройство плагина (проверено по `ucode.c`): файл компилируется в template-режиме (начинается с
   `{%`), колбэк — глобальная `handle_request(env)`, ответ только через `uhttpd.send()` (stdout =
@@ -168,7 +169,10 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 - `net.fetchOwnerSubscription(url, pairs)` (S3; в ucode нельзя отличить `undefined` от `null`, поэтому
   отдельный метод, а не третий аргумент): `user-agent` профиля → строка `user-agent`, нет его →
   `user-agent = ""` (curl тогда заголовок не шлёт); остальные пары — `header` в порядке профиля,
-  значения ≤ 256. `net.fetchSubscription(url, headers)` роутера не изменился (≤ 128, наш UA).
+  значения ≤ 256. Нет `accept` в профиле → `header = "accept:"` (curl не добавит свой `Accept: */*`).
+  Редиректы (S5): curl без `-L`, 30x ведём сами ≤ 5 раз и только на тот же `https://host[:port]`
+  (`lib/redirect-target.uc`); чужой хост, `http` или относительный путь без `/` → ошибка запроса,
+  профиль туда не уходит. Вся цепочка укладывается в общие 25 с, как `-L` у роутера. `net.fetchSubscription(url, headers)` роутера не изменился (≤ 128, наш UA, `-L` ≤ 5).
 - Порядок проверок owner-ветки: нет профиля → `owner_profile_missing`, затем `dev=1` + не приватный
   хост → `owner_dev`.
 - Cron `subupdate.sh` идёт тем же путём; интервал обновления не меняется.
@@ -193,6 +197,7 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 |-------|-----------|-------|--------|
 | `subscription_identity` | `{sub}` | `{identity, ack, send_hwid, dev, router:{headers, hwid_available}, owner: null \| {source, saved_at, captured_at, headers}, capture_available}` | `unknown subscription` |
 | `subscription_identity_set` | `{sub, identity: "router"\|"owner"}` | `{identity}` | `owner_ack_required`, `owner_profile_missing` |
+| `subscription_owner_missing` | `{}` | `{missing: [sid…]}` — подписки с `hwid_identity=owner` без валидного профиля (write-ACL; строка подписки показывает «ничего не отправляется») | — |
 | `subscription_owner_ack` | `{sub}` | `{ack: true}` | — (снять согласие из UI нельзя: только удалить профиль) |
 | `subscription_owner_save` | `{sub, headers: [[n,v]…], source, token?}` | `{owner}` (нормализованный) | `owner_ack_required`, `invalid source`, `owner_invalid_header` + `{field: headers\|name\|value\|x-hwid, index}`, `owner_store_failed` |
 | `subscription_owner_delete` | `{sub}` | `{identity: "router"}` | — (удаляет файл, режим → `router`, `owner_ack` остаётся) |
@@ -202,8 +207,11 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 
 - `url` собирает сервер: `http://<network.lan.ipaddr без /маски>[:<порт из uhttpd.mb_capture.listen_http, если не 80>]/mb-capture/<token>`;
   нет IPv4 LAN или порта → `capture_unavailable`.
-- `token` в `owner_save` (S3): захваченный токен той же подписки даёт `captured_at` и удаляется; без
-  него `captured_at = null`. `identity_set`/`ack`/`delete` при сбое записи UCI → `subscription_commit_failed`.
+- `token` в `owner_save` (S3): захваченный токен той же подписки даёт `captured_at` и удаляется после
+  успешной записи профиля; пустой токен (`""` — rpcd не принимает `null` для STRING) при `source=capture`
+  = «Изменить»: `captured_at` из сохранённого capture-профиля; непустой, но мёртвый токен → `null`.
+  Чтение записи захвата, запись профиля, `settleCapture` в хендлере и `remove` идут под flock
+  `/tmp/mb-capture.lock` (`captureStore().locked`): no_hwid не понижает captured, удалённый токен не воскресает. `identity_set`/`ack`/`delete` при сбое записи UCI → `subscription_commit_failed`.
   Не из `location.host`: LuCI может быть открыт по https, по имени или через ssh-туннель.
 - `headers` в `subscription_identity`/`poll` отдаются целиком; маскирует UI.
 - Новые коды ошибок (EN + `ru.po`, маппинг в `model/suberror.js`):
@@ -229,6 +237,9 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 - Шестерёнка справа от тумблера HWID (`srv/subhwid.js`), видна только при `send_hwid=1`.
   Кнопка `aria-haspopup="dialog"`, `aria-label` «Настроить отправку ID устройства».
 - Режим `owner` → шестерёнка в `--mb-warn`, `title`/`aria-label` + «отправляется профиль устройства владельца».
+  Профиля нет (`subscription_owner_missing`, грузится при открытии вкладки и после закрытия модалки с
+  изменениями) → тот же warn, но «профиля устройства владельца нет», подсказка строки и шапка модалки —
+  «ничего не отправляется».
 - Mobile: шестерёнка внутри плашки `.mb-sub-hw` справа от свитча, тач-цель ≥ 44 px.
 
 ### Модалка «ID устройства для провайдера» (`kit/sheet`: desktop — диалог, mobile — шторка)
@@ -261,7 +272,9 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 - Закрытие модалки в O2 → `owner_capture_cancel`. Несохранённые правки O3 → `kit/confirm` при закрытии.
 - «Копировать»: `navigator.clipboard` в secure context, иначе выделение текста + `execCommand('copy')`,
   иначе URL остаётся выделенным с подсказкой «Скопируйте вручную».
-- Readonly-режим UI (`srv/readonly.js`): модалка открывается, все действия disabled.
+- Readonly-пользователь модалку не видит (S5): `srv/readonly.js` рисует только список серверов, а
+  `subscription_identity` в read-ACL не входит — HWID и профиль не уходят в read-доступ. Флага readonly у
+  модалки нет.
 - Тексты EN в коде, перевод в `luci/po/ru/monkey-business.po`.
 
 ## Edge Cases
@@ -291,7 +304,7 @@ LuCI модалка ──ubus──► rpcd monkey-business.uc ──► rpcd/o
 |------|-------------|-----------|
 | Провайдер распознаёт подмену (JA3 curl, один HWID с двух IP) и блокирует подписку | средняя | согласие D9, текст предупреждения, доки; решение пользователя |
 | Неавторизованная точка в uhttpd | низкая | 128-бит одноразовый токен, TTL 10 мин, только приватные адреса, только GET/HEAD, без логов, нет токена — 404 |
-| На прошивке нет `uhttpd-mod-ucode` | низкая (LuCI 23.05+ работает через него) | проверка в S3 на стенде; `capture_unavailable` + ручной ввод |
+| На прошивке нет `uhttpd-mod-ucode` | высокая: на ImmortalWrt SNAPSHOT r43295 LuCI идёт через Lua, модуля в образе нет (S5) | проверка в S3 на стенде; `capture_unavailable` + ручной ввод |
 | Правка `/etc/config/uhttpd` ломает LuCI | низкая | своя секция `uhttpd.mb_capture`, `uhttpd.main` не трогается; регистрация только после `ucode -T`; рестарт только своего инстанса; T3 на стенде |
 | Утечка HWID владельца (скриншоты, `uci show`, логи) | средняя | файл 0600 вне UCI, маска в UI, без логирования |
 | Happ не принимает `http://` | неизвестна | ручной ввод; первый пункт живого чек-листа |
