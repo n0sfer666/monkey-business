@@ -39,4 +39,4 @@ test("subscriptionHwid reports a failed commit", function() {
 	assertEq(subscriptionHwid(ctx, { sub: "a", send: false }), { error: "subscription_commit_failed" });
 });
 
-run();
+exit(run());
