@@ -174,7 +174,7 @@ From the shell instead:
 In **LuCI → … → Servers**:
 
 - **Subscription:** *+ Add subscription*, paste your provider URL, *Add & fetch*. Servers are
-  imported (format auto-detected: base64 list or URI list); if the fetch fails, nothing is saved. On a fresh
+  imported (format auto-detected: base64 list, URI list or xray-JSON with VLESS and Hysteria 2 outbounds); if the fetch fails, nothing is saved. On a fresh
   install the new subscription replaces the empty default one as the active one. The list order is your priority — drag to
   reorder; the first server is the active one. Re-fetch preserves your manual order.
   More than one provider: add another — see [§10](#10-multiple-subscriptions).

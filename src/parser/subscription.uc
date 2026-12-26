@@ -15,6 +15,7 @@
 import { parseUri } from "../lib/uri.uc";
 import { truncate } from "../lib/text.uc";
 import { normalizeHysteria2 } from "./hysteria2.uc";
+import { parseXrayJson } from "./xray-json.uc";
 
 function commaList(s) {
 	let out = [];
@@ -166,8 +167,10 @@ function parse(raw) {
 	}
 	if (fmt == "clash")
 		return { format: fmt, servers: [], errors: ["clash format not yet supported"] };
-	if (fmt == "json")
-		return { format: fmt, servers: [], errors: ["json format not yet supported"] };
+	if (fmt == "json") {
+		let r = parseXrayJson(raw, normalizeUri);
+		return { format: fmt, servers: r.servers, errors: r.errors };
+	}
 	return { format: "unknown", servers: [], errors: ["unrecognized subscription format"] };
 }
 
