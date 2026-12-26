@@ -67,4 +67,10 @@ return baseclass.extend({
   ARROW: svg(14, '<path d="M5 12h12M13 6l6 6-6 6"></path>'),
   WARN: svg(14, '<path d="M12 3l10 18H2L12 3zM12 10v5M12 18v.5"></path>'),
   UPLOAD: svg(14, '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"></path>'),
+  CHECK: svg(14, '<path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"></path>'),
+  CROSS: svg(14, '<path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"></path>'),
+  COPY: svg(
+    14,
+    '<rect x="9" y="9" width="11" height="11" rx="2"></rect><path stroke-linecap="round" stroke-linejoin="round" d="M5 15V5a1 1 0 0 1 1-1h10"></path>',
+  ),
 });

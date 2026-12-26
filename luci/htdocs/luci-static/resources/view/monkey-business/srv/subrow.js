@@ -131,14 +131,18 @@ return baseclass.extend({
       url,
       E('div', { class: 'mb-sub-upd' }, [
         E('div', { class: 'mb-sub-auto' }, subinterval.render('mb-sub-auto-' + sid, minutes, setMinutes, o.readonly)),
-        subhwid.render(
-          'mb-sub-hw-' + sid,
-          s.send_hwid,
-          function (on) {
-            o.onHwid(sid, on);
+        subhwid.render({
+          id: 'mb-sub-hw-' + sid,
+          mode: s.send_hwid,
+          identity: s.hwid_identity,
+          readonly: o.readonly,
+          onChange: function (on) {
+            o.hwid.save(sid, on);
           },
-          o.readonly,
-        ),
+          onOwner: function () {
+            o.hwid.owner(sid, model.title(s));
+          },
+        }),
       ]),
       traffic(s),
       E('div', { class: 'mb-sub-acts' }, [

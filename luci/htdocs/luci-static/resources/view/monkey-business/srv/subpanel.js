@@ -17,7 +17,7 @@
 'require view.monkey-business.srv.subsheet as subsheet';
 'require view.monkey-business.srv.subreport as report';
 'require view.monkey-business.srv.subpersist as subpersist';
-'require view.monkey-business.srv.subhwidsave as subhwidsave';
+'require view.monkey-business.srv.subhwidact as subhwidact';
 
 style.add(
   'subpanel',
@@ -46,7 +46,7 @@ return baseclass.extend({
     var open = false;
 
     var persist = subpersist.create(o);
-    var hwid = subhwidsave.create({ hold: o.hold, persist: persist, root: root });
+    var hwid = subhwidact.create({ hold: o.hold, persist: persist, root: root, readonly: o.readonly });
 
     function addBtn() {
       return root.querySelector('.mb-subs-add');
@@ -184,7 +184,7 @@ return baseclass.extend({
               readonly: o.readonly,
               onEdit: edited,
               onInterval: setMinutes,
-              onHwid: hwid,
+              hwid: hwid,
               onFetch: fetchSub,
               onPing: ping,
               onDelete: remove,

@@ -115,6 +115,8 @@ function radios(o, cls) {
 }
 
 return baseclass.extend({
+  select: select,
+
   render: function (o) {
     var cls = 'mb-seg' + (o.compact ? ' mb-seg-compact' : '');
 
