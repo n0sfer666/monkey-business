@@ -1,9 +1,11 @@
 import { test, assert, assertEq, run } from "../harness.uc";
+import { readfile } from "fs";
 import * as hsub from "../../src/rpcd/subscription.uc";
 import { mkState, mockCtx, srv, manual, sub, tags } from "../subfixtures.uc";
 
 const URL = "https://panel/sub/token";
 const BODY = "vless://u@4.4.4.4:443?security=none&type=tcp#fresh";
+const XCONNECT = { status: 200, body: readfile("test/fixtures/sub_hwid_placeholder.txt"), userinfo: "", hwid_headers: {} };
 
 function ids(st) {
 	return map(st.subs, function(s) { return s[".name"]; });
@@ -39,6 +41,62 @@ test("subscriptionAdd leaves nothing behind when the fetch fails", function() {
 	assertEq(r, { error: "fetch failed" });
 	assertEq(ids(st), [ "a" ]);
 	assertEq(tags(st.servers), [ "a1" ]);
+});
+
+function rejected() {
+	let st = state();
+	st.hwid = "0123456789abcdef0123456789abcdef";
+	st.fetched[URL] = [ XCONNECT, XCONNECT ];
+	return st;
+}
+
+test("a router device ID rejected by the provider leaves nothing behind by default", function() {
+	let st = rejected();
+	assertEq(hsub.subscriptionAdd(mockCtx(st), { name: "xConnect", url: URL }), { error: "hwid_rejected" });
+	assertEq(ids(st), [ "a" ]);
+});
+
+test("with owner the rejected subscription is kept without servers for the owner device", function() {
+	let st = rejected();
+	let r = hsub.subscriptionAdd(mockCtx(st), { name: "xConnect", url: URL, owner: true });
+	assertEq(r, { sub: "sub_0badc0de", owner_pending: "hwid_rejected" });
+	assertEq(ids(st), [ "a", "sub_0badc0de" ]);
+	assertEq(st.subs[1].url, URL);
+	assertEq(tags(st.servers), [ "a1" ]);
+});
+
+test("with owner the device limit and a router without HWID are kept for the owner device too", function() {
+	let limit = rejected();
+	limit.fetched[URL] = { status: 200, body: "", userinfo: "", hwid_headers: { "x-hwid-max-devices-reached": "true" } };
+	assertEq(hsub.subscriptionAdd(mockCtx(limit), { url: URL, owner: true }).owner_pending, "hwid_device_limit");
+	let bare = rejected();
+	bare.hwid = null;
+	assertEq(hsub.subscriptionAdd(mockCtx(bare), { url: URL, owner: true }).owner_pending, "hwid_unavailable");
+	assertEq(ids(bare), [ "a", "sub_0badc0de" ]);
+});
+
+test("with owner an accepted subscription is added as usual", function() {
+	let st = state();
+	st.fetched[URL] = { status: 200, body: BODY, userinfo: "" };
+	let r = hsub.subscriptionAdd(mockCtx(st), { name: "Reserve", url: URL, owner: true });
+	assertEq([ r.sub, r.owner_pending, r.added ], [ "sub_0badc0de", null, 1 ]);
+});
+
+test("with owner a pending subscription replaces the empty active one", function() {
+	let st = mkState([], [ sub("subscription", { url: "" }) ], "subscription");
+	st.hwid = "0123456789abcdef0123456789abcdef";
+	st.fetched[URL] = [ XCONNECT, XCONNECT ];
+	st.hex = [ "0badc0de" ];
+	let r = hsub.subscriptionAdd(mockCtx(st), { name: "xConnect", url: URL, owner: true });
+	assertEq(r, { sub: "sub_0badc0de", owner_pending: "hwid_rejected", active_sub: "sub_0badc0de" });
+	assertEq(st.global.active_sub, "sub_0badc0de");
+	assertEq(ids(st), [ "sub_0badc0de" ]);
+});
+
+test("with owner a failure the owner device cannot fix still leaves nothing behind", function() {
+	let st = state();
+	assertEq(hsub.subscriptionAdd(mockCtx(st), { name: "Reserve", url: URL, owner: true }), { error: "fetch failed" });
+	assertEq(ids(st), [ "a" ]);
 });
 
 test("subscriptionAdd leaves nothing behind when no servers are parsed", function() {

@@ -45,6 +45,12 @@ test("expired active by time skips dead ones and wraps around", function() {
 	assertEq(st.global.active_sub, "a");
 });
 
+test("a subscription without servers is never switched to", function() {
+	let st = threeSubs(SPENT, {}, {}, "a");
+	st.servers = filter(st.servers, (sv) => sv.tag != "b1");
+	assertEq(subscriptionAutoswitch(mockCtx(st), {}).active_sub, "c");
+});
+
 test("unset active_sub means the first subscription", function() {
 	let st = threeSubs(SPENT, {}, {}, null);
 	assertEq(subscriptionAutoswitch(mockCtx(st), {}).active_sub, "b");

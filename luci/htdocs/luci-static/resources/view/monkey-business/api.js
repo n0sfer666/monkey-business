@@ -45,7 +45,7 @@ return baseclass.extend({
   parseUri: mb('parse_uri', ['uri', 'section']),
   serverLink: mb('server_link', ['section']),
   subscriptionUpdate: slow(mb('subscription_update', ['sub', 'url'])),
-  subscriptionAdd: slow(mb('subscription_add', ['name', 'url'])),
+  subscriptionAdd: slow(mb('subscription_add', ['name', 'url', 'owner'])),
   subscriptionHwid: mb('subscription_hwid', ['sub', 'send'], true),
   subscriptionIdentity: mb('subscription_identity', ['sub']),
   subscriptionIdentitySet: mb('subscription_identity_set', ['sub', 'identity']),

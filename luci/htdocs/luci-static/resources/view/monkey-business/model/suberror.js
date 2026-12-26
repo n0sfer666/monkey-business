@@ -25,6 +25,12 @@ var TEXT = {
   ),
 };
 
+var OWNER_FIXABLE = ['hwid_rejected', 'hwid_device_limit', 'hwid_unavailable'];
+
+function ownerFixable(code) {
+  return OWNER_FIXABLE.indexOf(code) !== -1;
+}
+
 function known(code) {
   return Object.prototype.hasOwnProperty.call(TEXT, code);
 }
@@ -35,5 +41,6 @@ function text(code) {
 
 return baseclass.extend({
   known: known,
+  ownerFixable: ownerFixable,
   text: text,
 });

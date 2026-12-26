@@ -99,6 +99,7 @@ function mergeKeepingOrder(existing, fresh, id) {
 }
 
 const NAME_MAX = 64;
+const OWNER_FIXABLE = { hwid_rejected: true, hwid_device_limit: true, hwid_unavailable: true };
 
 function validUrl(url) {
 	return match(url, /^https:\/\/[^ \t\r\n]+$/i) != null;
@@ -185,11 +186,12 @@ function subscriptionAdd(ctx, args) {
 	let empty = emptyActive(ctx);
 	if (ctx.addSubscription(id, cleanName(textArg(args, "name")) || "Subscription", url) === false) return { error: "subscription_commit_failed" };
 	let res = subscriptionUpdate(ctx, { sub: id, url: url });
-	if (res.error != null) {
+	let pending = res.error != null && args?.owner === true && OWNER_FIXABLE[res.error] === true;
+	if (res.error != null && !pending) {
 		ctx.removeSubscription(id, url);
 		return { error: res.error };
 	}
-	res.sub = id;
+	res = pending ? { sub: id, owner_pending: res.error } : { ...res, sub: id };
 	if (empty != null && ctx.setActiveSub(id)) {
 		ctx.removeSubscription(empty, "");
 		res.active_sub = id;

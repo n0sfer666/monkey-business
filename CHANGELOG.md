@@ -6,6 +6,7 @@
 
 - Send the router's hashed hardware ID (HWID) with a subscription fetch when the provider asks for it, with a per-subscription switch. Placeholder answers no longer replace the server list. Every fetch identifies itself as `monkey-business/<version>`.
 - Add an opt-in owner device profile per subscription: the router sends the headers Happ sends from the owner's phone instead of its own HWID, captured through a one-time LAN link with a QR code (`uhttpd.mb_capture` on port 8099, needs `uhttpd-mod-ucode`, installed by `make deploy` and `make update` when its build matches the installed uhttpd) or entered by hand. This works around provider terms and can get the subscription blocked, so it stays locked until the risk is acknowledged. The profile lives in `/etc/monkey-business/owner/` and is not kept by sysupgrade.
+- When the provider rejects the router's HWID while adding a subscription, *Add via owner device* keeps the subscription without servers and opens the owner device setup. Automatic switching skips subscriptions without servers and no longer reports a switch from a deleted subscription.
 - Add an opt-in Direct DNS backup and keep scoped direct DNS running during VPN recovery and automatic stops.
 - Allow exact DNS names in Corporate tunnels and refresh their IPv4 routes automatically.
 - Add an explicit Direct, bypass VPN mode for RDP and other destination-specific exceptions.

@@ -14,7 +14,7 @@
 'require view.monkey-business.model.confirmtext as confirmtext';
 'require view.monkey-business.srv.subrow as subrow';
 'require view.monkey-business.srv.subhead as subhead';
-'require view.monkey-business.srv.subsheet as subsheet';
+'require view.monkey-business.srv.subadd as subadd';
 'require view.monkey-business.srv.subreport as report';
 'require view.monkey-business.srv.subpersist as subpersist';
 'require view.monkey-business.srv.subhwidact as subhwidact';
@@ -47,6 +47,15 @@ return baseclass.extend({
 
     var persist = subpersist.create(o);
     var hwid = subhwidact.create({ hold: o.hold, persist: persist, root: root, redraw: paint });
+    var adder = subadd.create({
+      hold: o.hold,
+      persist: persist,
+      owner: hwid.owner,
+      back: addBtn,
+      onAdded: function () {
+        open = true;
+      },
+    });
 
     function addBtn() {
       return root.querySelector('.mb-subs-add');
@@ -135,32 +144,6 @@ return baseclass.extend({
         });
     }
 
-    function add() {
-      var list = store.sections('subscription');
-      var active = model.activeId(list, store.get('global', 'active_sub'));
-      var first = model.vacant(active && store.get(active), store.sections('server'));
-
-      subsheet.open({
-        name: model.defaultName(list.length),
-        hint: first ? _('Becomes the active subscription') : _('A reserve until you switch to it on the Dashboard'),
-        back: addBtn,
-        onAdd: function (name, url) {
-          return o.hold(function () {
-            return persist(function () {
-              return api.subscriptionAdd(name, url).then(function (res) {
-                if (!(res && res.error)) {
-                  open = true;
-                  report.fetch(name, res);
-                }
-
-                return res;
-              });
-            });
-          }, null);
-        },
-      });
-    }
-
     function toggle() {
       open = !open;
       refocus.around(root, { pattern: /^mb-subs-toggle$/ }, paint);
@@ -202,7 +185,7 @@ return baseclass.extend({
             active: active,
             readonly: o.readonly,
             onToggle: toggle,
-            onAdd: add,
+            onAdd: adder.open,
           }),
         ].concat(
           shut

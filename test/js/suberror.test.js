@@ -41,3 +41,14 @@ test('unknown and legacy codes pass through unchanged', () => {
   assert.strictEqual(se.known('toString'), false);
   assert.strictEqual(se.text('constructor'), 'constructor');
 });
+
+test('only the HWID errors the owner device can fix offer it', () => {
+  for (const code of ['hwid_rejected', 'hwid_device_limit', 'hwid_unavailable']) {
+    assert.strictEqual(se.ownerFixable(code), true, code);
+  }
+  const others = ['hwid_required', 'hwid_dev', 'placeholder_servers', 'owner_rejected', 'rpc_failed', null];
+
+  for (const code of others) {
+    assert.strictEqual(se.ownerFixable(code), false, String(code));
+  }
+});

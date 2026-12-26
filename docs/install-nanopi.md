@@ -549,6 +549,10 @@ working as is — no migration.
   - *Enter manually*: header name and value rows; `x-hwid` is required, transport headers (`host`,
     `cookie`, `accept-encoding` and similar) are not allowed.
 
+  If the provider rejects the router's ID already when you add the subscription, the add sheet offers
+  *Add via owner device*: the subscription is saved without servers and this setup opens right away.
+  Automatic switching never picks a subscription without servers.
+
   *Save and verify* stores the profile, switches the mode and fetches the subscription. If the provider
   still answers with placeholders, the fetch fails with *rejected*, the server list stays and there is
   no fallback to the router's ID. The fetch sends exactly the profile's headers and follows redirects

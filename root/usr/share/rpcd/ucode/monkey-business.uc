@@ -308,7 +308,7 @@ const methods = {
 	subscription_ping:    { args: { sub: '' }, call: function(req) { return deprecatedPing(); } },
 	server_ping:          { args: { id: '' }, call: function(req) { return deprecatedPing(); } },
 	subscription_update:  { args: { url: '', sub: '' }, call: function(req) { return hsub.subscriptionUpdate(buildCtx(), req.args); } },
-	subscription_add:     { args: { name: '', url: '' }, call: function(req) { return hsub.subscriptionAdd(buildCtx(), req.args); } },
+	subscription_add:     { args: { name: '', url: '', owner: false }, call: function(req) { return hsub.subscriptionAdd(buildCtx(), req.args); } },
 	subscription_hwid:    { args: { sub: '', send: false }, call: function(req) { return subscriptionHwid(buildCtx(), req.args); } },
 	subscription_autoswitch: { args: { check: false, deadline: 0 }, call: function(req) { return hswitch.subscriptionAutoswitch(buildCtx(), req.args); } },
 	subscription_select:  { args: { sub: '' }, call: function(req) { return observedRpc('subscription_select', h.subscriptionSelect, req.args, true); } },

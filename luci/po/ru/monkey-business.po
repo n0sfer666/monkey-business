@@ -252,6 +252,9 @@ msgstr "Настройка ID устройства не сохранена:"
 msgid "Nothing was saved."
 msgstr "Ничего не сохранено."
 
+msgid "Add via owner device"
+msgstr "Добавить через устройство владельца"
+
 msgid "The provider requires the device ID (HWID). Turn on the “HWID” switch of this subscription."
 msgstr "Провайдер требует ID устройства (HWID). Включите переключатель «HWID» у этой подписки."
 
