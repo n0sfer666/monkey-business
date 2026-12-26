@@ -60,7 +60,8 @@ test('owner fetch: profile UA replaces ours, no UA means an empty one, order and
 	assertEq(lines[4], 'user-agent = "Happ/3.13.0"');
 	assertEq(lines[5], 'header = "x-hwid: ' + HWID + '"');
 	assertEq(lines[6], 'header = "x-device-model: ' + substr(long, 0, 256) + '"');
-	assertEq(length(lines), 7);
+	assertEq(lines[7], 'header = "accept:"');
+	assertEq(length(lines), 8);
 	assert(index(f.configs[0], 'monkey-business') < 0, 'our UA leaked into the owner request');
 	f.net.fetchOwnerSubscription(URL, [ [ 'x-hwid', HWID ] ]);
 	assert(index(f.configs[1], '\nuser-agent = ""\n') >= 0, f.configs[1]);
