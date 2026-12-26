@@ -38,7 +38,9 @@ style.add(
   ].join(''),
 );
 
-function hint(mode, owner) {
+function hint(mode, owner, missing) {
+  if (mode === '1' && owner && missing)
+    return _('Nothing is sent: the owner device profile is missing. Capture it again in the settings.');
   if (mode === '1' && owner) return _('The owner device profile is sent: the Happ headers from your phone.');
   if (mode === '1') return _('The router’s hardware ID is sent with every fetch of this subscription.');
   if (mode === '0') return _('Turned off: the hardware ID is never sent, even if the provider asks for it.');
@@ -48,12 +50,13 @@ function hint(mode, owner) {
 
 function gear(o, owner) {
   var label = _('Configure the device ID sent');
+  var state = o.missing ? _('the owner device profile is missing') : _('the owner device profile is sent');
   var btn = E('button', {
     type: 'button',
     class: 'mb-btn mb-icon mb-sub-gear' + (owner ? ' mb-own' : ''),
     'aria-haspopup': 'dialog',
-    'aria-label': owner ? label + ': ' + _('the owner device profile is sent') : label,
-    title: owner ? label + ': ' + _('the owner device profile is sent') : label,
+    'aria-label': owner ? label + ': ' + state : label,
+    title: owner ? label + ': ' + state : label,
     click: o.onOwner,
   });
 
@@ -65,7 +68,7 @@ function gear(o, owner) {
 return baseclass.extend({
   render: function (o) {
     var owner = o.identity === 'owner';
-    var tip = hint(o.mode, owner);
+    var tip = hint(o.mode, owner, o.missing);
     var btn = toggle.render({
       checked: o.mode === '1',
       label: _('Send device ID (HWID)'),

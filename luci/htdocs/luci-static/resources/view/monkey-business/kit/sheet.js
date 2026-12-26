@@ -108,7 +108,7 @@ return baseclass.extend({
       pressed = pressed && ev.target === ovl;
     });
     ovl.addEventListener('click', function (ev) {
-      var hit = ev.target === ovl && pressed;
+      var hit = ev.target === ovl && pressed && ev.detail < 2;
 
       pressed = false;
       if (hit) dismiss();

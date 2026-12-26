@@ -1,16 +1,36 @@
 'use strict';
 'require baseclass';
 'require view.monkey-business.api as api';
+'require view.monkey-business.kit.gesture as gesture';
 'require view.monkey-business.kit.notify as notice';
 'require view.monkey-business.model.suberror as suberror';
 'require view.monkey-business.srv.subhwidsave as subhwidsave';
 'require view.monkey-business.srv.ownsheet as ownsheet';
 
-var UNAVAILABLE = _('Device ID settings are unavailable: ');
+var UNAVAILABLE = _('Device ID settings are unavailable:') + ' ';
 
 return baseclass.extend({
   create: function (o) {
     var opening = false;
+    var missing = [];
+    var stale = false;
+
+    function redraw() {
+      stale = o.root.contains(document.activeElement);
+      if (!stale) o.redraw();
+    }
+
+    function refresh() {
+      return api.subscriptionOwnerMissing().then(
+        function (res) {
+          if (!res || typeof res !== 'object' || !Array.isArray(res.missing)) return;
+          if (res.missing.join('\n') === missing.join('\n')) return;
+          missing = res.missing;
+          redraw();
+        },
+        function () {},
+      );
+    }
 
     function gear(sid) {
       return o.root.querySelector('[data-sub="' + CSS.escape(sid) + '"] .mb-sub-gear');
@@ -26,7 +46,10 @@ return baseclass.extend({
       if (!changed) return;
       o.hold(
         function () {
-          return o.persist(function () {}).catch(notice.fail(_('Reload failed: ')));
+          return o
+            .persist(function () {})
+            .then(refresh)
+            .catch(notice.fail(_('Reload failed:') + ' '));
         },
         function () {
           return gear(sid);
@@ -40,7 +63,6 @@ return baseclass.extend({
         sid: sid,
         name: name,
         info: info,
-        readonly: o.readonly,
         persist: persist,
         back: function () {
           return gear(sid);
@@ -51,7 +73,15 @@ return baseclass.extend({
       });
     }
 
+    o.root.addEventListener('focusout', function (ev) {
+      if (stale && !o.root.contains(ev.relatedTarget)) gesture.after(redraw);
+    });
+    refresh();
+
     return {
+      missing: function (sid) {
+        return missing.indexOf(sid) !== -1;
+      },
       save: subhwidsave.create(o),
       owner: function (sid, name) {
         if (opening) return;

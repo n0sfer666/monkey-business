@@ -18,6 +18,8 @@ var TEXT = {
   owner_store_failed: _("The router couldn't save the profile. Check that storage has free space and is writable."),
   capture_unavailable: _('Capture is unavailable on this router.'),
   capture_busy: _('Too many captures are running. Wait a few minutes and try again.'),
+  owner_fetch_failed: _('The profile is saved, but the provider did not answer or returned an error. Try again later.'),
+  rpc_failed: _('No reply from the router. Refresh its status and try again.'),
   subscription_commit_failed: _(
     "The router couldn't save the VPN settings. Check that storage has free space and is writable.",
   ),

@@ -49,6 +49,7 @@ return baseclass.extend({
   subscriptionHwid: mb('subscription_hwid', ['sub', 'send'], true),
   subscriptionIdentity: mb('subscription_identity', ['sub']),
   subscriptionIdentitySet: mb('subscription_identity_set', ['sub', 'identity']),
+  subscriptionOwnerMissing: mb('subscription_owner_missing'),
   subscriptionOwnerAck: mb('subscription_owner_ack', ['sub']),
   subscriptionOwnerSave: mb('subscription_owner_save', ['sub', 'headers', 'source', 'token']),
   subscriptionOwnerDelete: mb('subscription_owner_delete', ['sub']),

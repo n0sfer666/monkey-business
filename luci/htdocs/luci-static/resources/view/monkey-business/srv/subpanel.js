@@ -46,7 +46,7 @@ return baseclass.extend({
     var open = false;
 
     var persist = subpersist.create(o);
-    var hwid = subhwidact.create({ hold: o.hold, persist: persist, root: root, readonly: o.readonly });
+    var hwid = subhwidact.create({ hold: o.hold, persist: persist, root: root, redraw: paint });
 
     function addBtn() {
       return root.querySelector('.mb-subs-add');

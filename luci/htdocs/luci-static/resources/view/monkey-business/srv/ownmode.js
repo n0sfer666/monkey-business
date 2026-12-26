@@ -3,13 +3,19 @@
 'require dom';
 'require view.monkey-business.kit.seg as seg';
 
-function now(el, identity) {
+function sent(owner, missing) {
+  if (owner && missing) return _('nothing, the profile is missing');
+
+  return owner ? _('the owner device profile') : _('the router ID');
+}
+
+function now(el, identity, missing) {
   var owner = identity === 'owner';
 
   el.className = 'mb-own-now' + (owner ? ' mb-warn' : '');
   dom.content(el, [
     E('span', { class: 'mb-own-dot' }),
-    E('span', {}, [_('Now sent: '), E('b', {}, [owner ? _('the owner device profile') : _('the router ID')])]),
+    E('span', {}, [_('Now sent:'), ' ', E('b', {}, [sent(owner, missing)])]),
   ]);
 }
 
@@ -26,15 +32,15 @@ return baseclass.extend({
       onChange: o.onChange,
     });
 
-    now(state, o.identity);
+    now(state, o.identity, o.missing);
 
     return {
       node: E('div', { class: 'mb-own-mode' }, [group, state]),
       view: function (v) {
         seg.select(group, v);
       },
-      identity: function (id) {
-        now(state, id);
+      identity: function (id, missing) {
+        now(state, id, missing);
       },
     };
   },

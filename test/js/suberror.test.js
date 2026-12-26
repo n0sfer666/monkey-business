@@ -17,6 +17,7 @@ const CODES = [
   'owner_ack_required',
   'owner_invalid_header',
   'owner_store_failed',
+  'owner_fetch_failed',
   'capture_unavailable',
   'capture_busy',
 ];

@@ -246,8 +246,8 @@ msgstr "Выключено: аппаратный ID не отправляетс�
 msgid "Off for now: turns on by itself when the provider asks for the device ID."
 msgstr "Пока выключено: включится само, когда провайдер запросит ID устройства."
 
-msgid "Device ID setting not saved: "
-msgstr "Настройка ID устройства не сохранена: "
+msgid "Device ID setting not saved:"
+msgstr "Настройка ID устройства не сохранена:"
 
 msgid "Nothing was saved."
 msgstr "Ничего не сохранено."
@@ -396,11 +396,12 @@ msgstr "Happ открыл ссылку без ID устройства. Вклю�
 msgid "Waiting for a request from Happ…"
 msgstr "Жду запрос от Happ…"
 
-msgid "Capture is unavailable: the router has no "
-msgstr "Захват недоступен: на роутере нет модуля "
-
-msgid " module, so nothing can accept the request from Happ. You can enter the headers manually."
-msgstr ", принять запрос от Happ некому. Заголовки можно ввести вручную."
+msgid ""
+"Capture is unavailable: the router has no %s module, so nothing can accept "
+"the request from Happ. You can enter the headers manually."
+msgstr ""
+"Захват недоступен: на роутере нет модуля %s, принять запрос от Happ некому. "
+"Заголовки можно ввести вручную."
 
 msgid "Profile saved and verified: %d servers received."
 msgstr "Профиль сохранён и проверен: получено серверов — %d."
@@ -450,8 +451,8 @@ msgstr "Скрыть ID"
 msgid "Show ID"
 msgstr "Показать ID"
 
-msgid "Now sent: "
-msgstr "Сейчас отправляется: "
+msgid "Now sent:"
+msgstr "Сейчас отправляется:"
 
 msgid "the owner device profile"
 msgstr "профиль устройства владельца"
@@ -504,8 +505,8 @@ msgstr "%s · какие заголовки роутер шлёт при заг�
 msgid "The subscription was deleted."
 msgstr "Подписка удалена."
 
-msgid "Profile not deleted: "
-msgstr "Профиль не удалён: "
+msgid "Profile not deleted:"
+msgstr "Профиль не удалён:"
 
 msgid "This bypasses the provider terms:"
 msgstr "Это обход условий провайдера:"
@@ -531,8 +532,23 @@ msgstr "Настроить отправку ID устройства"
 msgid "the owner device profile is sent"
 msgstr "отправляется профиль устройства владельца"
 
-msgid "Device ID settings are unavailable: "
-msgstr "Настройки ID устройства недоступны: "
+msgid "Device ID settings are unavailable:"
+msgstr "Настройки ID устройства недоступны:"
 
-msgid "Reload failed: "
-msgstr "Не удалось перезагрузить данные: "
+msgid "Reload failed:"
+msgstr "Не удалось перезагрузить данные:"
+
+msgid "nothing, the profile is missing"
+msgstr "ничего, профиля нет"
+
+msgid "Nothing is sent: the owner device profile is missing. Capture it again in the settings."
+msgstr "Ничего не отправляется: профиля устройства владельца нет. Захватите его заново в настройках."
+
+msgid "the owner device profile is missing"
+msgstr "профиля устройства владельца нет"
+
+msgid "The profile is saved, but the provider did not answer or returned an error. Try again later."
+msgstr "Профиль сохранён, но провайдер не ответил или вернул ошибку. Попробуйте позже."
+
+msgid "No reply from the router. Refresh its status and try again."
+msgstr "Роутер не ответил. Обновите его статус и попробуйте снова."

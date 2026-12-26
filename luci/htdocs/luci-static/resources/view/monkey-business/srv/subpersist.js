@@ -14,7 +14,7 @@ function commit() {
 return baseclass.extend({
   create: function (o) {
     function reload() {
-      return o.onReload().catch(notice.fail(_('Reload failed: ')));
+      return o.onReload().catch(notice.fail(_('Reload failed:') + ' '));
     }
 
     return function (next) {

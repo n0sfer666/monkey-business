@@ -135,6 +135,7 @@ return baseclass.extend({
           id: 'mb-sub-hw-' + sid,
           mode: s.send_hwid,
           identity: s.hwid_identity,
+          missing: o.hwid.missing(sid),
           readonly: o.readonly,
           onChange: function (on) {
             o.hwid.save(sid, on);

@@ -13,10 +13,10 @@ return baseclass.extend({
             .persist(function () {
               return api.subscriptionHwid(sid, on).then(function (res) {
                 if (res && res.error)
-                  notice.show(_('Device ID setting not saved: ') + suberror.text(res.error), 'warning');
+                  notice.show(_('Device ID setting not saved:') + ' ' + suberror.text(res.error), 'warning');
               });
             })
-            .catch(notice.fail(_('Device ID setting not saved: ')));
+            .catch(notice.fail(_('Device ID setting not saved:') + ' '));
         },
         function () {
           return o.root.querySelector('[data-sub="' + CSS.escape(sid) + '"] .mb-sub-hw .mb-switch');

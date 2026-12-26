@@ -6,6 +6,12 @@
 'require view.monkey-business.model.ownermeta as meta';
 'require view.monkey-business.srv.ownviews as views';
 
+function once(click) {
+  return function (ev) {
+    if (ev.detail < 2) click(ev);
+  };
+}
+
 function steps(gone) {
   return E(
     'ol',
@@ -43,7 +49,7 @@ function card(url, gone) {
 
 return baseclass.extend({
   button: function (label, cls, click) {
-    return E('button', { type: 'button', class: 'mb-btn' + (cls ? ' ' + cls : ''), click: click }, [label]);
+    return E('button', { type: 'button', class: 'mb-btn' + (cls ? ' ' + cls : ''), click: once(click) }, [label]);
   },
 
   creating: function () {
@@ -83,13 +89,13 @@ return baseclass.extend({
   },
 
   unavailable: function (manual) {
+    var text = _(
+      'Capture is unavailable: the router has no %s module, so nothing can accept the request from Happ. You can enter the headers manually.',
+    ).split('%s');
+
     return [
       views.note(
-        [
-          _('Capture is unavailable: the router has no '),
-          E('span', { class: 'mb-mono' }, ['uhttpd-mod-ucode']),
-          _(' module, so nothing can accept the request from Happ. You can enter the headers manually.'),
-        ],
+        [text[0], E('span', { class: 'mb-mono' }, ['uhttpd-mod-ucode']), text.slice(1).join('')],
         'mb-box',
         icons.ALERT,
       ),

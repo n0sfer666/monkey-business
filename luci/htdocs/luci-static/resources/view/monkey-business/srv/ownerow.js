@@ -55,7 +55,7 @@ return baseclass.extend({
     ta.addEventListener('blur', o.onBlur);
 
     if (item.hwid) {
-      tail = hdrs.eye(true, function (on) {
+      tail = hdrs.eye(!item.value, function (on) {
         shown = on;
         ta.readOnly = !on;
         ta.value = on ? item.value : rules.mask(item.value);

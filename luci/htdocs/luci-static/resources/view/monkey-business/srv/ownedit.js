@@ -1,5 +1,6 @@
 'use strict';
 'require baseclass';
+'require view.monkey-business.api as api';
 'require view.monkey-business.kit.busybtn as busybtn';
 'require view.monkey-business.model.ownermeta as meta';
 'require view.monkey-business.model.suberror as suberror';
@@ -13,6 +14,15 @@ return baseclass.extend({
     var draft = null;
     var editor = null;
     var btn = null;
+    var saving = null;
+
+    function release(d) {
+      var t = d && d.token;
+
+      if (!t) return;
+      d.token = null;
+      api.ownerCaptureCancel(t).catch(function () {});
+    }
 
     function paint(res) {
       c.show(
@@ -22,13 +32,20 @@ return baseclass.extend({
       );
     }
 
-    function verified(r) {
+    function verified(d, r) {
       var res = r.res || {};
 
+      if (r.owner) d.token = null;
+      if (d !== draft || !editor) {
+        if (r.owner) c.saved(r.owner);
+        if (r.identity) c.identity(r.identity);
+        if (r.stage === 'fetch') c.reloaded(r.persisted !== false);
+
+        return;
+      }
       if (res.error === 'unknown subscription') return c.gone();
       if (r.owner) {
         draft.saved = r.owner;
-        draft.token = null;
         editor.saved();
         c.saved(r.owner);
       }
@@ -39,26 +56,50 @@ return baseclass.extend({
 
         return c.home({ ok: true, text: _('Profile saved and verified: %d servers received.').format(res.added || 0) });
       }
-      paint({ ok: false, text: suberror.text(res.error) });
+      paint({ ok: false, text: suberror.text(res.error === 'fetch failed' ? 'owner_fetch_failed' : res.error) });
       if (res.error === 'owner_invalid_header') editor.reject(res);
     }
 
     function run() {
+      var d = draft;
+
       if (!editor.check()) return;
 
-      return ownsave
-        .run({ sid: c.sid, pairs: editor.pairs(), source: draft.source, token: draft.token, persist: c.persist })
-        .then(verified, function (e) {
-          paint({ ok: false, text: (e && e.message) || String(e) });
+      saving = ownsave
+        .run({ sid: c.sid, pairs: editor.pairs(), source: d.source, token: d.token, persist: c.persist })
+        .then(
+          function (r) {
+            verified(d, r);
+          },
+          function (e) {
+            if (d === draft && editor) paint({ ok: false, text: (e && e.message) || String(e) });
+          },
+        )
+        .finally(function () {
+          saving = null;
         });
+
+      return saving;
     }
 
     return {
       editor: function () {
         return editor;
       },
+      saving: function () {
+        return !!saving;
+      },
       drop: function () {
+        var d = draft;
+
+        function rel() {
+          release(d);
+        }
+
         editor = null;
+        draft = null;
+        if (saving) saving.then(rel, rel);
+        else rel();
       },
       open: function (d) {
         draft = d;

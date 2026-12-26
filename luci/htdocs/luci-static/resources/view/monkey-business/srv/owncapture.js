@@ -17,6 +17,7 @@ return baseclass.extend({
     var polling = false;
     var rejected = false;
     var clock = null;
+    var gen = 0;
 
     function cancelBtn() {
       return cv.button(_('Cancel'), '', function () {
@@ -34,6 +35,7 @@ return baseclass.extend({
     function stop() {
       var t = token;
 
+      gen++;
       halt();
       token = null;
       if (t) api.ownerCaptureCancel(t).catch(function () {});
@@ -66,7 +68,7 @@ return baseclass.extend({
       if (code === 'capture_unavailable')
         return o.show(cv.unavailable(cv.button(_('Enter manually'), '', o.onManual)), [cancelBtn()]);
       o.show(
-        [views.note(text || suberror.text(code), 'mb-warn', icons.WARN, 'alert')],
+        [views.note(text || suberror.text(code || 'rpc_failed'), 'mb-warn', icons.WARN, 'alert')],
         [cancelBtn(), cv.button(_('New link'), 'mb-btn-primary', start)],
       );
     }
@@ -74,6 +76,7 @@ return baseclass.extend({
     function handle(res) {
       var t = token;
 
+      if (res.error && left <= 2) return expired();
       if (res.error) return gone(_('Link is stale'), _('Another capture replaced this link or the router restarted'));
       if (res.state === 'expired') return expired();
       left = res.expires_in;
@@ -99,7 +102,7 @@ return baseclass.extend({
         .ownerCapturePoll(t)
         .then(
           function (res) {
-            if (t === token && res) handle(res);
+            if (t === token && res && typeof res === 'object') handle(res);
           },
           function () {},
         )
@@ -120,14 +123,23 @@ return baseclass.extend({
     }
 
     function start() {
+      var my;
+
       stop();
+      my = gen;
       rejected = false;
       o.show(cv.creating(), [cancelBtn()]);
       if (!o.available) return fail('capture_unavailable');
 
       return api.ownerCaptureStart(o.sid).then(
         function (res) {
-          if (!res || res.error) return fail(res && res.error);
+          if (my !== gen) {
+            if (res && res.token) api.ownerCaptureCancel(res.token).catch(function () {});
+
+            return;
+          }
+          if (!res || typeof res !== 'object' || res.error) return fail(res && res.error);
+          halt();
           token = res.token;
           url = res.url;
           left = res.expires_in;
@@ -136,7 +148,7 @@ return baseclass.extend({
           document.addEventListener('visibilitychange', onVisible);
         },
         function (e) {
-          fail(null, (e && e.message) || String(e));
+          if (my === gen) fail(null, (e && e.message) || String(e));
         },
       );
     }
