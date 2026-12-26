@@ -76,6 +76,17 @@ test("removeWhere drops live tokens of the chosen subscriptions only", function(
 	assertEq([store.read(a.token), store.read(b.token)?.sub], [null, "kept"]);
 });
 
+test("the lock is reentrant: remove inside locked does not hang, the lock file is not truncated to a new inode", function() {
+	clear();
+	let t = store.start("sub_a", NOW);
+	store.locked(function() { return 0; });
+	let ino = lstat(DIR + ".lock").inode;
+	assertEq(store.locked(function() { store.remove(t.token); return store.locked(function() { return 7; }); }), 7);
+	assertEq(store.read(t.token), null);
+	assertEq(lstat(DIR + ".lock").inode, ino);
+	assertEq(lstat(DIR + ".lock").perm.other_read, false);
+});
+
 let result = run();
-clear(); rmdir(DIR);
+clear(); rmdir(DIR); unlink(DIR + '.lock');
 exit(result);

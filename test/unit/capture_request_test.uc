@@ -1,5 +1,7 @@
 import { test, assert, assertEq, run } from "../harness.uc";
-import { NAMES, captureToken, stubLink, handleCapture, cgiResponse } from "../../src/capture/request.uc";
+import { rmdir, unlink } from "fs";
+import { captureStore } from "../../src/runtime/capture-store.uc";
+import { NAMES, NOT_FOUND, captureToken, stubLink, handleCapture, settleCapture, cgiResponse } from "../../src/capture/request.uc";
 
 const NOW = 1766668800;
 const HWID = "270DD26E-1A2B-4C3D-9E8F-0123456789AB";
@@ -96,6 +98,31 @@ test("methods other than GET/HEAD get 405 and change nothing", function() {
 test("cgiResponse renders the status line, headers and body for uhttpd.send", function() {
 	assertEq(cgiResponse({ status: "200 OK", headers: [["A", "1"], ["B", "2"]], body: "x" }), "Status: 200 OK\r\nA: 1\r\nB: 2\r\n\r\nx");
 	assertEq(cgiResponse({ status: "404 Not Found", headers: [], body: "" }), "Status: 404 Not Found\r\n\r\n");
+});
+
+test("settle reads and writes only under the store lock", function() {
+	let log = [], inside = false;
+	let st = {
+		locked: function(fn) { inside = true; let r = fn(); inside = false; return r; },
+		read: function() { push(log, [ "read", inside ]); return waiting(); },
+		write: function(t, r) { push(log, [ "write", inside, r.state ]); return true; },
+	};
+	let res = settleCapture(st, TOKEN, { method: "GET", remote: "192.168.1.5", headers: HAPP }, NOW);
+	assertEq(log, [ [ "read", true ], [ "write", true, "captured" ] ]);
+	assertEq(b64dec(res.body), stubLink(NAMES.captured));
+	st.read = function() { return null; };
+	assertEq(settleCapture(st, TOKEN, { method: "GET", remote: "192.168.1.5", headers: HAPP }, NOW), NOT_FOUND);
+});
+
+test("the real store lock serializes: a no_hwid write after a capture never downgrades it", function() {
+	let dir = "/tmp/mb-settle-" + TOKEN, store = captureStore(dir), s = store.start("cfg", NOW);
+	let get = { method: "GET", remote: "192.168.1.5" };
+	settleCapture(store, s.token, { ...get, headers: HAPP }, NOW);
+	settleCapture(store, s.token, { ...get, headers: { "user-agent": "Happ" } }, NOW);
+	assertEq(store.read(s.token).state, "captured");
+	store.remove(s.token);
+	assertEq(settleCapture(store, s.token, { ...get, headers: HAPP }, NOW), NOT_FOUND);
+	rmdir(dir); unlink(dir + ".lock");
 });
 
 exit(run());

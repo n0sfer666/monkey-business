@@ -1,4 +1,4 @@
-import { unlink, lsdir } from 'fs';
+import { unlink, lsdir, open } from 'fs';
 import { privateDirectory, atomicPrivate, privateJson, nonce } from './private-store.uc';
 
 const TTL = 600;
@@ -17,9 +17,30 @@ function captureStore(dir) {
 		let r = privateJson(path(token), 65536);
 		return type(r) == 'object' && type(r.sub) == 'string' && type(r.expires) == 'int' ? r : null;
 	}
+	let depth = 0;
+	function locked(fn) {
+		if (depth > 0)
+			return fn();
+		let f = open(root + '.lock', 'ae', 0o600), out = null, err = null;
+		if (f == null)
+			die('capture lock unavailable');
+		try {
+			f.lock('x');
+			depth++;
+			out = fn();
+		} catch (e) {
+			err = e;
+		}
+		depth = 0;
+		f.lock('u');
+		f.close();
+		if (err != null)
+			die(err);
+		return out;
+	}
 	function remove(token) {
 		if (validToken(token))
-			unlink(path(token));
+			locked(function() { unlink(path(token)); });
 	}
 	function sweep(now) {
 		let live = [];
@@ -38,6 +59,7 @@ function captureStore(dir) {
 	return {
 		read: read,
 		remove: remove,
+		locked: locked,
 		sweep: sweep,
 		write: function(token, record) {
 			return validToken(token) && privateDirectory(root) && atomicPrivate(path(token), sprintf('%J', record));

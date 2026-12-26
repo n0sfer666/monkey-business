@@ -50,6 +50,15 @@ function handleCapture(req, record, now) {
 		headers: got.headers, dropped: got.dropped, captured_at: now } };
 }
 
+function settleCapture(store, token, req, now) {
+	return store.locked(function() {
+		let out = handleCapture(req, token != null ? store.read(token) : null, now);
+		if (out.record == null)
+			return out.response;
+		return store.write(token, out.record) ? out.response : FAILED;
+	});
+}
+
 function cgiResponse(res) {
 	let head = 'Status: ' + res.status + '\r\n';
 	for (let h in res.headers)
@@ -57,4 +66,4 @@ function cgiResponse(res) {
 	return head + '\r\n' + res.body;
 }
 
-export { NAMES, NOT_FOUND, FAILED, captureToken, stubLink, handleCapture, cgiResponse };
+export { NAMES, NOT_FOUND, FAILED, captureToken, stubLink, handleCapture, settleCapture, cgiResponse };
